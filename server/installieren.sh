@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installiert den Projektliste-Server in einem Debian/Ubuntu-Container (als root ausführen).
-#   curl -fsSL https://raw.githubusercontent.com/fabianhxxx-alt/projektliste/main/server/installieren.sh | sh
+#   apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/fabianhxxx-alt/projektliste/main/server/installieren.sh | sh
 # Danach: Tailscale einrichten (siehe README) und den Schlüssel in App + Claude eintragen.
 set -e
 export DEBIAN_FRONTEND=noninteractive

@@ -51,3 +51,16 @@ Web-App) und legt sie unter **Releases** ab: https://github.com/fabianhxxx-alt/p
 Die App lädt die Oberfläche von GitHub Pages – Inhalts-Updates kommen also ohne neue APK über das Update-Fenster.
 Signiert wird mit dem Schlüssel aus den Repo-Secrets `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD`
 (fehlen sie, entsteht eine Test-signierte APK).
+
+## Eigener Server (Proxmox + Tailscale)
+
+Statt GitHub können die Daten auf einem eigenen Server liegen (`server/projektliste_server.py`, nur Python).
+
+1. Debian-12-Container anlegen (unprivilegiert, mit `/dev/net/tun` für Tailscale), dann darin:
+   `apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/fabianhxxx-alt/projektliste/main/server/installieren.sh | sh`
+2. Tailscale: `curl -fsSL https://tailscale.com/install.sh | sh`, `tailscale up --hostname=projektliste`,
+   dann `tailscale serve --bg 8080` → App-Adresse `https://projektliste.<tailnet>.ts.net`.
+3. Schlüssel: `/var/lib/projektliste/schluessel.txt` → in der App unter ⚙ → Speicherort → Eigener Server.
+4. Claude/Widget: `~/.claude/skills/projektliste/config.json` mit `"server"` und `"schluessel"`.
+
+Sicherungen: täglich in `/var/lib/projektliste/sicherungen/` (60 Tage). Updates: nachts automatisch aus GitHub.
