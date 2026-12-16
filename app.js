@@ -4,9 +4,13 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
+let APK_VERSION = '';                                               // Version der installierten Android-App
+window.Capacitor?.Plugins?.App?.getInfo?.().then((i) => { APK_VERSION = i.version || ''; if (!heimnetzFaehig()) render(); }).catch(() => {});
+// Ab APK 1.3.0 laufen Anfragen nativ (CapacitorHttp) – nur so erreicht die App http:// im Heimnetz
+const heimnetzFaehig = () => !IN_APP || !APK_VERSION || vergleiche(APK_VERSION, '1.3.0') >= 0;
 const APK_URL = 'https://github.com/fabianhxxx-alt/projektliste/releases/latest';
 const SCHEMA = 1;
 const STATUS = {
@@ -167,12 +171,24 @@ function aufraeumen(doc) {
 
 /* ---------------------------------------------------------------- GitHub */
 const istServer = () => (S.cfg.art || (S.cfg.token ? 'github' : 'server')) === 'server';
-const serverUrl = () => {
-  let u = (S.cfg.server || '').trim().replace(/\/+$/, '');
-  if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
+const normUrl = (u, schema = 'https://') => {
+  u = (u || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//.test(u)) u = schema + u;
   return u;
 };
-const cfgOk = () => istServer() ? !!(serverUrl() && S.cfg.schluessel) : !!(S.cfg.owner && S.cfg.repo && S.cfg.token);
+const serverUrl = () => normUrl(S.cfg.server);
+const heimUrl = () => normUrl(S.cfg.heimnetz, 'http://');
+// Reihenfolge: zuletzt funktionierende Adresse zuerst, sonst Heimnetz vor Tailscale
+function serverKandidaten() {
+  const liste = [heimUrl(), serverUrl()].filter(Boolean);
+  const letzte = localStorage.getItem('pl_server_aktiv');
+  if (letzte && liste.includes(letzte)) liste.sort((a, b) => (b === letzte) - (a === letzte));
+  return [...new Set(liste)];
+}
+function mitTimeout(promise, ms) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), ms))]);
+}
+const cfgOk = () => istServer() ? !!((serverUrl() || heimUrl()) && S.cfg.schluessel) : !!(S.cfg.owner && S.cfg.repo && S.cfg.token);
 const pfad = () => (S.cfg.path || 'liste.json').replace(/^\/+/, '');
 
 function ghHeaders() {
@@ -214,12 +230,27 @@ async function serverFehler(res) {
   return new Error(msg);
 }
 
+let serverBasis = '';   // Adresse, über die der laufende Sync den Server erreicht hat
 async function holeRemote() {
   if (istServer()) {
-    const res = await fetch(serverUrl() + '/api/liste', { headers: serverHeaders(), cache: 'no-store' });
-    if (!res.ok) throw await serverFehler(res);
-    const j = await res.json();
-    return { sha: j.version, doc: j.doc };
+    const kandidaten = serverKandidaten();
+    let netzFehler = null;
+    for (const basis of kandidaten) {
+      let res;
+      try {
+        // Heimnetz schnell aufgeben (unterwegs nicht erreichbar), Tailscale darf länger brauchen
+        res = await mitTimeout(fetch(basis + '/api/liste', { headers: serverHeaders(), cache: 'no-store' }), basis === heimUrl() && kandidaten.length > 1 ? 3000 : 15000);
+      } catch (e) { netzFehler = e; continue; }
+      if (!res.ok) throw await serverFehler(res);
+      const j = await res.json();
+      serverBasis = basis;
+      localStorage.setItem('pl_server_aktiv', basis);
+      S.verbindung = basis === heimUrl() ? 'Heimnetz' : 'Tailscale';
+      return { sha: j.version, doc: j.doc };
+    }
+    const e = new Error('Server nicht erreichbar' + (kandidaten.length > 1 ? ' (weder Heimnetz noch Tailscale)' : '') + (netzFehler ? ' – ' + netzFehler.message : ''));
+    e.netz = true;
+    throw e;
   }
   const url = `https://api.github.com/repos/${S.cfg.owner}/${S.cfg.repo}/contents/${pfad()}?t=${Date.now()}`;
   const res = await fetch(url, { headers: ghHeaders(), cache: 'no-store' });
@@ -236,7 +267,7 @@ async function holeRemote() {
 
 async function schreibeRemote(doc, sha) {
   if (istServer()) {
-    const res = await fetch(serverUrl() + '/api/liste', { method: 'PUT', headers: serverHeaders(), body: JSON.stringify({ doc, version: sha }) });
+    const res = await mitTimeout(fetch((serverBasis || serverUrl()) + '/api/liste', { method: 'PUT', headers: serverHeaders(), body: JSON.stringify({ doc, version: sha }) }), 15000);
     if (res.status === 409) return { konflikt: true };
     if (!res.ok) throw await serverFehler(res);
     return { sha: (await res.json()).version };
@@ -298,11 +329,14 @@ async function sync() {
     S.letzterSync = Date.now();
   } catch (e) {
     console.error(e);
-    syncAnzeige('err', 'Sync-Fehler');
+    const offen = localStorage.getItem('pl_ungesendet') === '1';
+    syncAnzeige('err', e.netz ? (offen ? 'nicht erreichbar · wird gesendet' : 'nicht erreichbar') : 'Sync-Fehler');
     S.syncFehler = e.message;
   } finally {
     syncLaeuft = false;
     if (nochmal) { nochmal = false; planeSync(300); }
+    // Ungesendetes nicht liegen lassen: bald erneut versuchen (z. B. sobald du wieder im WLAN bist)
+    else if (localStorage.getItem('pl_ungesendet') === '1' && !document.hidden) planeSync(15_000);
   }
 }
 
@@ -561,7 +595,9 @@ function einstellungenHtml() {
         <input id="s-url" value="${esc(c.server || '')}" placeholder="https://projektliste.….ts.net" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url"></label>
       <label class="field"><span>Schlüssel <span class="hint">(bleibt nur auf diesem Gerät)</span></span>
         <input id="s-key" type="password" value="${esc(c.schluessel || '')}" autocomplete="off"></label>
-      <div class="hint" style="font-size:12px;color:var(--muted)">Dein Handy braucht dafür die Tailscale-App (angemeldet mit deinem Konto).</div>
+      <label class="field"><span>Heimnetz-Adresse <span class="hint">(geht zu Hause ohne VPN, z. B. http://192.168.178.241:8080)</span></span>
+        <input id="s-heim" value="${esc(c.heimnetz || '')}" placeholder="http://192.168.178.…:8080" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url"></label>
+      <div class="hint" style="font-size:12px;color:var(--muted)">Zu Hause nimmt die App das Heimnetz, unterwegs Tailscale (Tailscale-App nötig). Änderungen ohne Verbindung werden gemerkt und automatisch gesendet, sobald einer der beiden Wege wieder geht.${IN_APP && !heimnetzFaehig() ? '<br><b style="color:var(--amber,#e0a030)">Für das Heimnetz brauchst du die neue Android-App – siehe unten „Android-App herunterladen“.</b>' : ''}${!IN_APP && location.protocol === 'https:' ? '<br>Hinweis: Im Browser geht das Heimnetz nur, wenn du die App über die Heimnetz-Adresse öffnest.' : ''}</div>
     </div>
     <div id="s-github" style="display:${istServer() ? 'none' : 'flex'};flex-direction:column;gap:12px">
     <div class="row">
@@ -583,7 +619,7 @@ function einstellungenHtml() {
     </div>
     <div class="actions"><button class="btn primary" data-act="verbinden">Speichern &amp; verbinden</button></div>
     <div id="s-status" style="font-size:14px;color:var(--muted)">${cfgOk()
-      ? (S.letzterSync ? 'Zuletzt synchronisiert: ' + new Date(S.letzterSync).toLocaleTimeString('de-DE') : 'Verbunden') + (istServer() ? ' · eigener Server' : (c.login ? ' · GitHub: ' + esc(c.login) : ''))
+      ? (S.letzterSync ? 'Zuletzt synchronisiert: ' + new Date(S.letzterSync).toLocaleTimeString('de-DE') : 'Verbunden') + (istServer() ? ' · eigener Server' + (S.verbindung ? ' (' + S.verbindung + ')' : '') : (c.login ? ' · GitHub: ' + esc(c.login) : ''))
       : 'Nicht verbunden'}</div>
   </div>
 
@@ -605,8 +641,8 @@ function einstellungenHtml() {
     ${IN_APP ? '' : '<button class="btn small" data-act="export">Als JSON exportieren</button>'}
   </div>
   <div class="label">App</div>
-  ${ANDROID_BROWSER ? `<div class="card pad"><b>Als echte Android-App</b>
-    <div style="font-size:14px;color:var(--muted);margin:4px 0 10px">APK herunterladen, öffnen und installieren (einmalig „Unbekannte Apps installieren“ erlauben). Danach den Token in der App neu eintragen.</div>
+  ${ANDROID_BROWSER || (IN_APP && !heimnetzFaehig()) ? `<div class="card pad"><b>${IN_APP ? 'Neue Android-App verfügbar' : 'Als echte Android-App'}</b>
+    <div style="font-size:14px;color:var(--muted);margin:4px 0 10px">${IN_APP ? 'Die neue App kann zu Hause auch ohne VPN synchronisieren. APK herunterladen und drüber installieren – deine Einträge und Einstellungen bleiben.' : 'APK herunterladen, öffnen und installieren (einmalig „Unbekannte Apps installieren“ erlauben). Danach Server-Adresse und Schlüssel in der App neu eintragen.'}</div>
     <a class="btn primary small" href="${APK_URL}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Android-App herunterladen</a></div>` : ''}
   <div class="card pad" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
     <span style="flex:1">Version <b>${VERSION}</b>${IN_APP ? ' · Android-App' : ''}</span>
@@ -691,6 +727,7 @@ async function aktion(act, r) {
       token: $('#s-token').value.trim(),
       art: segWert(document, 'art'),
       server: $('#s-url').value.trim(),
+      heimnetz: $('#s-heim').value.trim(),
       schluessel: $('#s-key').value.trim(),
     };
     const st = $('#s-status');
@@ -1022,6 +1059,8 @@ document.addEventListener('visibilitychange', () => {
 });
 zeigeNeuigkeiten().then(() => setTimeout(() => { S.updateGeprueft = Date.now(); pruefeUpdate(); }, 2500));
 window.addEventListener('online', () => planeSync(0));
+// WLAN/Mobilfunk-Wechsel (z. B. du kommst nach Hause): sofort senden
+navigator.connection?.addEventListener?.('change', () => planeSync(1500));
 setInterval(() => { if (!document.hidden && !sheet.open) planeSync(0); }, 60_000);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {

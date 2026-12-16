@@ -45,6 +45,9 @@ jobs:
           cp ../android-app/capacitor.config.json .
           npx cap add android
           npx cap sync android
+          # http:// im Heimnetz erlauben (Projektliste-Server ohne VPN)
+          grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml || sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
+          grep -o 'usesCleartextTraffic="[a-z]*"' android/app/src/main/AndroidManifest.xml
           sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 

@@ -4,9 +4,16 @@
   "webDir": "www",
   "server": {
     "url": "https://fabianhxxx-alt.github.io/projektliste/",
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "cleartext": true
   },
   "android": {
-    "backgroundColor": "#12161d"
+    "backgroundColor": "#12161d",
+    "allowMixedContent": true
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
   }
 }

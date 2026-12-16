@@ -1,8 +1,9 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "datum": "2026-12-16",
   "neu": [
-    "Neuer Speicherort „Eigener Server“: deine Daten liegen auf deinem Proxmox, erreichbar über Tailscale",
-    "GitHub als Speicherort geht weiterhin"
+    "Zu Hause ohne VPN: neue Heimnetz-Adresse in den Einstellungen – die App nimmt automatisch Heimnetz oder Tailscale",
+    "Änderungen ohne Verbindung werden gemerkt und sofort gesendet, sobald du wieder im WLAN bist",
+    "Dafür einmal die neue Android-App installieren (Einträge bleiben)"
   ]
 }
