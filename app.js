@@ -4,7 +4,10 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
+const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
+const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
+const APK_URL = 'https://github.com/fabianhxxx-alt/projektliste/releases/latest';
 const SCHEMA = 1;
 const STATUS = {
   offen: 'Offen',
@@ -563,11 +566,14 @@ function einstellungenHtml() {
   <div class="label">Daten</div>
   <div class="card pad" style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="btn small" data-act="sync">Jetzt synchronisieren</button>
-    <button class="btn small" data-act="export">Als JSON exportieren</button>
+    ${IN_APP ? '' : '<button class="btn small" data-act="export">Als JSON exportieren</button>'}
   </div>
   <div class="label">App</div>
+  ${ANDROID_BROWSER ? `<div class="card pad"><b>Als echte Android-App</b>
+    <div style="font-size:14px;color:var(--muted);margin:4px 0 10px">APK herunterladen, öffnen und installieren (einmalig „Unbekannte Apps installieren“ erlauben). Danach den Token in der App neu eintragen.</div>
+    <a class="btn primary small" href="${APK_URL}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Android-App herunterladen</a></div>` : ''}
   <div class="card pad" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-    <span style="flex:1">Version <b>${VERSION}</b></span>
+    <span style="flex:1">Version <b>${VERSION}</b>${IN_APP ? ' · Android-App' : ''}</span>
     <button class="btn small" data-act="update">Nach Updates suchen</button>
   </div>`;
 }
@@ -950,6 +956,14 @@ $('#btn-back').addEventListener('click', () => {
   else geh('#/');
 });
 $('#btn-settings').addEventListener('click', () => geh('#/einstellungen'));
+if (IN_APP) {
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[target="_blank"]');
+    if (!a) return;
+    e.preventDefault();
+    location.href = a.href;          // Capacitor öffnet fremde Adressen im normalen Browser
+  });
+}
 
 ladeLokal();
 render();

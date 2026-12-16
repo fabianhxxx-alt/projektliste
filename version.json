@@ -1,8 +1,8 @@
 {
-  "version": "1.0.1",
+  "version": "1.1.0",
   "datum": "2026-12-16",
   "neu": [
-    "Änderungen werden sofort hochgeladen, auch wenn du die App direkt danach schließt",
-    "Ohne Netz merkt sich die App alles und sendet es automatisch, sobald du wieder online bist"
+    "Echte Android-App: unter ⚙ → App „Android-App herunterladen“",
+    "Links (z. B. zur Token-Seite) öffnen sich in der App im Browser"
   ]
 }

@@ -43,3 +43,11 @@ pro Objekt); gelöscht wird mit `deleted: true` (nach 30 Tagen aufgeräumt).
 2. In `version.json` dieselbe Version, das Datum und die Liste `neu` (was sich geändert hat) eintragen.
 3. Committen und pushen. Die App zeigt beim nächsten Öffnen (oder spätestens nach 30 Minuten) das
    Update-Fenster; nach „Jetzt aktualisieren“ erscheint „Was ist neu“. Daten bleiben erhalten.
+
+## Android-App (APK)
+
+Bei jeder neuen Version baut GitHub Actions eine APK (`.github/workflows/android.yml`, Capacitor-Hülle um die
+Web-App) und legt sie unter **Releases** ab: https://github.com/fabianhxxx-alt/projektliste/releases/latest
+Die App lädt die Oberfläche von GitHub Pages – Inhalts-Updates kommen also ohne neue APK über das Update-Fenster.
+Signiert wird mit dem Schlüssel aus den Repo-Secrets `ANDROID_KEYSTORE` / `ANDROID_KEYSTORE_PASSWORD`
+(fehlen sie, entsteht eine Test-signierte APK).

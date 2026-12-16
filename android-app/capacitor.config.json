@@ -1,0 +1,12 @@
+{
+  "appId": "de.projektliste.app",
+  "appName": "Projektliste",
+  "webDir": "www",
+  "server": {
+    "url": "https://fabianhxxx-alt.github.io/projektliste/",
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#12161d"
+  }
+}
