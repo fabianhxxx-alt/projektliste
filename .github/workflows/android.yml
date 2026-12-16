@@ -48,14 +48,26 @@ jobs:
 
       - name: App-Icon
         run: |
-          RES=build/android/app/src/main/res
-          rm -rf $RES/mipmap-anydpi-v26
-          for p in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-            d=${p%%:*}; s=${p##*:}
-            convert icon-512.png -resize ${s}x${s} $RES/mipmap-$d/ic_launcher.png
-            convert icon-512.png -resize ${s}x${s} \( +clone -threshold -1 -negate -fill white -draw "circle $((s/2)),$((s/2)) $((s/2)),0" \) -alpha off -compose copy_opacity -composite $RES/mipmap-$d/ic_launcher_round.png
-            rm -f $RES/mipmap-$d/ic_launcher_foreground.png
-          done
+          pip install --quiet pillow
+          python3 - <<'PY'
+          import os, shutil
+          from PIL import Image, ImageDraw
+          res = "build/android/app/src/main/res"
+          shutil.rmtree(f"{res}/mipmap-anydpi-v26", ignore_errors=True)
+          src = Image.open("icon-512.png").convert("RGBA")
+          for d, n in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
+              img = src.resize((n, n), Image.LANCZOS)
+              img.save(f"{res}/mipmap-{d}/ic_launcher.png")
+              maske = Image.new("L", (n * 4, n * 4), 0)
+              ImageDraw.Draw(maske).ellipse([0, 0, n * 4 - 1, n * 4 - 1], fill=255)
+              rund = img.copy()
+              rund.putalpha(maske.resize((n, n), Image.LANCZOS))
+              rund.save(f"{res}/mipmap-{d}/ic_launcher_round.png")
+              fg = f"{res}/mipmap-{d}/ic_launcher_foreground.png"
+              if os.path.exists(fg):
+                  os.remove(fg)
+          print("Icons ok")
+          PY
 
       - name: Bauen
         run: cd build/android && ./gradlew --no-daemon -q assembleRelease assembleDebug
