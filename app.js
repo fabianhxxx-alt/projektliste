@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const SCHEMA = 1;
 const STATUS = {
   offen: 'Offen',
@@ -96,9 +96,11 @@ function speichereLokal() {
 /** Nach jeder Änderung aufrufen. */
 function aendern(ent) {
   if (ent) ent.updated = jetzt();
+  S.aenderungen = (S.aenderungen || 0) + 1;
+  localStorage.setItem('pl_ungesendet', '1');
   speichereLokal();
   render();
-  planeSync(1200);
+  planeSync(600);
 }
 
 const autor = () => S.cfg.name || S.cfg.login || 'Ich';
@@ -237,10 +239,12 @@ function syncAnzeige(art, text) {
 
 async function sync() {
   if (!cfgOk()) { syncAnzeige('', 'nur lokal'); return; }
-  if (!navigator.onLine) { syncAnzeige('err', 'offline'); return; }
+  const wartet = localStorage.getItem('pl_ungesendet') === '1';
+  if (!navigator.onLine) { syncAnzeige('err', wartet ? 'offline · wird gesendet' : 'offline'); return; }
   if (syncLaeuft) { nochmal = true; return; }
   syncLaeuft = true;
   syncAnzeige('busy', 'sync …');
+  const stand = S.aenderungen || 0;
   try {
     for (let versuch = 0; versuch < 4; versuch++) {
       const remote = await holeRemote();
@@ -258,6 +262,7 @@ async function sync() {
       break;
     }
     speichereLokal();
+    if ((S.aenderungen || 0) === stand) localStorage.removeItem('pl_ungesendet');
     syncAnzeige('ok', 'synchron');
     S.letzterSync = Date.now();
   } catch (e) {
@@ -950,7 +955,8 @@ ladeLokal();
 render();
 sync();
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  // App wird geschlossen/gewechselt: Ungesendetes sofort hochladen, nicht erst nach der Wartezeit
+  if (document.hidden) { if (localStorage.getItem('pl_ungesendet') === '1') { clearTimeout(syncTimer); sync(); } return; }
   planeSync(0);
   if (Date.now() - (S.updateGeprueft || 0) > 30 * 60e3) { S.updateGeprueft = Date.now(); pruefeUpdate(); }
 });

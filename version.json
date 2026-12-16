@@ -1,9 +1,8 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "datum": "2026-12-16",
   "neu": [
-    "Erste Version: Projekte, Abschnitte, Inbox, Fragen und Pläne von Claude",
-    "Spracheingabe, Hell/Dunkel/Automatisch, offline nutzbar",
-    "Update-Fenster: neue Versionen werden automatisch angezeigt"
+    "Änderungen werden sofort hochgeladen, auch wenn du die App direkt danach schließt",
+    "Ohne Netz merkt sich die App alles und sendet es automatisch, sobald du wieder online bist"
   ]
 }
