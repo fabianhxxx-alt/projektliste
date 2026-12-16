@@ -15,6 +15,7 @@ Befehle (IDs stehen in eckigen Klammern in der Ausgabe):
   frage <id> <text>                Frage an dich stellen (Status „frage“)
   neu <projekt> <abschnitt> <titel> [--beschreibung T]   neuen Punkt anlegen
   projekt-neu <name> [--ordner PFAD] [--modus selbststaendig|plan] [--auto]
+  loeschen <id>                    Punkt löschen (nur wenn ausdrücklich gewünscht)
   json                             ganze Datei ausgeben
 Konfiguration: config.json neben diesem Skript: {"owner": "...", "repo": "...", "path": "liste.json"}
 """
@@ -350,6 +351,15 @@ def cmd_projekt_neu(a):
     print(f"✓ Projekt angelegt [{aendere(f, 'Claude: neues Projekt')}]")
 
 
+def cmd_loeschen(a):
+    def f(doc):
+        it, _, _ = finde_eintrag(doc, a.id)
+        it["deleted"] = True
+        beruehre(it)
+        return it["title"]
+    print(f"✓ „{aendere(f, 'Claude: Punkt gelöscht')}“ gelöscht")
+
+
 def cmd_json(a):
     doc, _ = lade()
     print(json.dumps(doc, ensure_ascii=False, indent=2))
@@ -370,6 +380,7 @@ def main():
     x = sub.add_parser("projekt-neu"); x.add_argument("name"); x.add_argument("--ordner"); x.add_argument("--beschreibung")
     x.add_argument("--modus", default="selbststaendig", choices=["selbststaendig", "plan"]); x.add_argument("--auto", action="store_true")
     x.add_argument("--abschnitte", default="Ideen,To-do,Bugs"); x.set_defaults(f=cmd_projekt_neu)
+    x = sub.add_parser("loeschen"); x.add_argument("id"); x.set_defaults(f=cmd_loeschen)
     sub.add_parser("json").set_defaults(f=cmd_json)
     a = ap.parse_args()
     a.f(a)
