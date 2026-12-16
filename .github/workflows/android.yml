@@ -27,6 +27,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Version lesen
         run: |
           V=$(jq -r .version version.json)
@@ -70,7 +72,13 @@ jobs:
           PY
 
       - name: Bauen
-        run: cd build/android && ./gradlew --no-daemon -q assembleRelease assembleDebug
+        run: |
+          cd build/android
+          for i in 1 2 3; do
+            ./gradlew --no-daemon -q assembleRelease assembleDebug && exit 0
+            echo "Versuch $i fehlgeschlagen (z. B. Maven 429) – warte und versuche erneut"; sleep $((i * 45))
+          done
+          exit 1
 
       - name: Signieren
         env:
