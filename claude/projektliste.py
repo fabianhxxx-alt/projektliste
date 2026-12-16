@@ -17,7 +17,9 @@ Befehle (IDs stehen in eckigen Klammern in der Ausgabe):
   projekt-neu <name> [--ordner PFAD] [--modus selbststaendig|plan] [--auto]
   loeschen <id>                    Punkt löschen (nur wenn ausdrücklich gewünscht)
   json                             ganze Datei ausgeben
-Konfiguration: config.json neben diesem Skript: {"owner": "...", "repo": "...", "path": "liste.json"}
+Konfiguration: config.json neben diesem Skript:
+  eigener Server: {"server": "http://<ip>:8080", "schluessel": "..."}
+  oder GitHub:    {"owner": "...", "repo": "...", "path": "liste.json"}
 """
 import argparse
 import base64
@@ -29,6 +31,8 @@ import string
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 STATUS = ["offen", "plan", "freigegeben", "in_arbeit", "frage", "erledigt"]
@@ -52,6 +56,8 @@ def konfig():
     c["owner"] = os.environ.get("PROJEKTLISTE_OWNER", c.get("owner", ""))
     c["repo"] = os.environ.get("PROJEKTLISTE_REPO", c.get("repo", "projektliste-daten"))
     c["path"] = c.get("path", "liste.json")
+    if c.get("server"):
+        return c
     if not c["owner"]:
         sys.exit(f"Keine Konfiguration: {pfad} mit owner/repo anlegen.")
     return c
@@ -63,9 +69,32 @@ def gh(args, eingabe=None):
     return r.returncode, r.stdout, r.stderr
 
 
+def server(c, methode="GET", daten=None):
+    """Eigener Projektliste-Server. -> (status, json)"""
+    anfrage = urllib.request.Request(c["server"].rstrip("/") + "/api/liste", method=methode,
+                                     data=json.dumps(daten).encode("utf-8") if daten is not None else None,
+                                     headers={"Authorization": "Bearer " + c.get("schluessel", ""),
+                                              "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(anfrage, timeout=30) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as x:
+        try:
+            return x.code, json.load(x)
+        except ValueError:
+            return x.code, {}
+    except OSError as x:
+        sys.exit(f"Server nicht erreichbar ({c['server']}): {x}")
+
+
 def lade(c=None):
     """-> (doc, sha). Fehlt die Datei, kommt ein leeres Dokument und sha None."""
     c = c or konfig()
+    if c.get("server"):
+        status, j = server(c)
+        if status != 200:
+            sys.exit(f"Server-Fehler {status}: {j.get('fehler', '')}")
+        return j["doc"], j["version"]
     code, out, err = gh([f"repos/{c['owner']}/{c['repo']}/contents/{c['path']}", "-H", "Cache-Control: no-cache"])
     if code != 0:
         if "404" in err or "Not Found" in err:
@@ -76,6 +105,13 @@ def lade(c=None):
 
 
 def schreibe(c, doc, sha, nachricht):
+    if c.get("server"):
+        status, j = server(c, "PUT", {"doc": doc, "version": sha})
+        if status == 200:
+            return True
+        if status == 409:
+            return False
+        sys.exit(f"Server-Fehler beim Schreiben {status}: {j.get('fehler', '')}")
     body = {"message": nachricht,
             "content": base64.b64encode((json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode("utf-8")).decode()}
     if sha:

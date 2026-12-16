@@ -1,8 +1,8 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "datum": "2026-12-16",
   "neu": [
-    "Echte Android-App: unter ⚙ → App „Android-App herunterladen“",
-    "Links (z. B. zur Token-Seite) öffnen sich in der App im Browser"
+    "Neuer Speicherort „Eigener Server“: deine Daten liegen auf deinem Proxmox, erreichbar über Tailscale",
+    "GitHub als Speicherort geht weiterhin"
   ]
 }

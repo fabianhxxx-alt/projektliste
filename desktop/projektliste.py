@@ -10,6 +10,7 @@ import os
 import subprocess
 import threading
 import time
+import urllib.request
 import webbrowser
 
 from kern.einstellungen import log
@@ -83,6 +84,11 @@ class App:
 
     def _holen(self):
         c = konfig()
+        if c.get("server"):
+            anfrage = urllib.request.Request(c["server"].rstrip("/") + "/api/liste",
+                                             headers={"Authorization": "Bearer " + c.get("schluessel", "")})
+            with urllib.request.urlopen(anfrage, timeout=30) as r:
+                return json.load(r)["doc"]
         if not c.get("owner"):
             raise RuntimeError("keine config.json")
         r = subprocess.run(["gh", "api", f"repos/{c['owner']}/{c.get('repo', 'projektliste-daten')}/contents/"
@@ -154,7 +160,7 @@ class App:
         m = [("Jetzt aktualisieren", self.wecker.set)]
         if c.get("app_url"):
             m.append(("Projektliste-App öffnen", self.doppelklick))
-        if c.get("owner"):
+        if c.get("owner") and not c.get("server"):
             m.append(("Daten auf GitHub ansehen",
                       lambda: webbrowser.open(f"https://github.com/{c['owner']}/{c.get('repo', 'projektliste-daten')}")))
         return m
@@ -178,7 +184,7 @@ class App:
             k.punkt(W - PAD - w - 8, y, 3.5, farbe=GRUEN if frisch else ORANGE)
         if v.leer:
             k.text(W / 2, PAD + KOPF + 22, "Lade Liste …" if not self.fehler else
-                   ("Einrichten: config.json fehlt" if "config" in self.fehler else "GitHub gerade nicht erreichbar"),
+                   ("Einrichten: config.json fehlt" if "config" in self.fehler else "Daten gerade nicht erreichbar"),
                    11, farbe=ORANGE, anker="mm", max_breite=W - 2 * PAD)
             return k.fertig()
         # Kacheln

@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 const APK_URL = 'https://github.com/fabianhxxx-alt/projektliste/releases/latest';
@@ -166,7 +166,13 @@ function aufraeumen(doc) {
 }
 
 /* ---------------------------------------------------------------- GitHub */
-const cfgOk = () => !!(S.cfg.owner && S.cfg.repo && S.cfg.token);
+const istServer = () => (S.cfg.art || (S.cfg.token ? 'github' : 'server')) === 'server';
+const serverUrl = () => {
+  let u = (S.cfg.server || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
+  return u;
+};
+const cfgOk = () => istServer() ? !!(serverUrl() && S.cfg.schluessel) : !!(S.cfg.owner && S.cfg.repo && S.cfg.token);
 const pfad = () => (S.cfg.path || 'liste.json').replace(/^\/+/, '');
 
 function ghHeaders() {
@@ -198,7 +204,23 @@ async function ghFehler(res) {
   return new Error(msg);
 }
 
+function serverHeaders() {
+  return { Authorization: 'Bearer ' + S.cfg.schluessel, 'Content-Type': 'application/json' };
+}
+async function serverFehler(res) {
+  if (res.status === 401) return new Error('Schlüssel falsch (401)');
+  let msg = 'Server: ' + res.status;
+  try { msg += ' ' + (await res.json()).fehler; } catch { /* egal */ }
+  return new Error(msg);
+}
+
 async function holeRemote() {
+  if (istServer()) {
+    const res = await fetch(serverUrl() + '/api/liste', { headers: serverHeaders(), cache: 'no-store' });
+    if (!res.ok) throw await serverFehler(res);
+    const j = await res.json();
+    return { sha: j.version, doc: j.doc };
+  }
   const url = `https://api.github.com/repos/${S.cfg.owner}/${S.cfg.repo}/contents/${pfad()}?t=${Date.now()}`;
   const res = await fetch(url, { headers: ghHeaders(), cache: 'no-store' });
   if (res.status === 404) {
@@ -213,6 +235,12 @@ async function holeRemote() {
 }
 
 async function schreibeRemote(doc, sha) {
+  if (istServer()) {
+    const res = await fetch(serverUrl() + '/api/liste', { method: 'PUT', headers: serverHeaders(), body: JSON.stringify({ doc, version: sha }) });
+    if (res.status === 409) return { konflikt: true };
+    if (!res.ok) throw await serverFehler(res);
+    return { sha: (await res.json()).version };
+  }
   const url = `https://api.github.com/repos/${S.cfg.owner}/${S.cfg.repo}/contents/${pfad()}`;
   const body = {
     message: `Projektliste: Änderung von ${autor()} (App)`,
@@ -386,7 +414,7 @@ function zaehle(p) {
 function startHtml() {
   let h = '';
   if (!cfgOk()) {
-    h += `<div class="card pad"><b>Noch nicht mit GitHub verbunden.</b>
+    h += `<div class="card pad"><b>Noch nicht verbunden.</b>
       <div style="color:var(--muted);font-size:14px;margin:4px 0 10px">Deine Einträge bleiben bis dahin nur auf diesem Gerät. Verbinde die App, damit Claude zu Hause mitlesen kann.</div>
       <button class="btn primary small" data-go="#/einstellungen">Jetzt verbinden</button></div>`;
   } else if (S.syncFehler && $('#sync-state').classList.contains('err')) {
@@ -516,7 +544,7 @@ function einstellungenHtml() {
   const c = S.cfg;
   const theme = localStorage.getItem('pl_theme') || 'auto';
   const sh = S.doc.settings.sharing || { enabled: false, members: [] };
-  const istAdmin = !S.doc.settings.admin || S.doc.settings.admin === c.login;
+  const istAdmin = !S.doc.settings.admin || S.doc.settings.admin === (c.login || c.name);
   return `
   <div class="label">Darstellung</div>
   <div class="card pad">${segHtml('theme', { auto: 'Automatisch', hell: 'Hell', dunkel: 'Dunkel' }, theme)}</div>
@@ -525,8 +553,17 @@ function einstellungenHtml() {
   <div class="card pad"><label class="field"><span>Dein Name (steht an deinen Einträgen)</span>
     <input id="s-name" value="${esc(c.name || '')}" placeholder="z. B. Alex"></label></div>
 
-  <div class="label">GitHub-Verbindung</div>
+  <div class="label">Speicherort</div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
+    ${segHtml('art', { server: 'Eigener Server', github: 'GitHub' }, istServer() ? 'server' : 'github')}
+    <div id="s-server" style="display:${istServer() ? 'flex' : 'none'};flex-direction:column;gap:12px">
+      <label class="field"><span>Server-Adresse <span class="hint">(Tailscale, z. B. https://projektliste.xyz.ts.net)</span></span>
+        <input id="s-url" value="${esc(c.server || '')}" placeholder="https://projektliste.….ts.net" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url"></label>
+      <label class="field"><span>Schlüssel <span class="hint">(bleibt nur auf diesem Gerät)</span></span>
+        <input id="s-key" type="password" value="${esc(c.schluessel || '')}" autocomplete="off"></label>
+      <div class="hint" style="font-size:12px;color:var(--muted)">Dein Handy braucht dafür die Tailscale-App (angemeldet mit deinem Konto).</div>
+    </div>
+    <div id="s-github" style="display:${istServer() ? 'none' : 'flex'};flex-direction:column;gap:12px">
     <div class="row">
       <label class="field"><span>Benutzer / Organisation</span><input id="s-owner" value="${esc(c.owner || '')}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       <label class="field"><span>Daten-Repo</span><input id="s-repo" value="${esc(c.repo || 'projektliste-daten')}" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
@@ -538,16 +575,15 @@ function einstellungenHtml() {
       <ol class="steps">
         <li>Auf GitHub: <b>Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token</b>
           (<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">direkt öffnen</a>).</li>
-        <li>Name z. B. „Projektliste Handy“, Ablauf nach Wunsch.</li>
         <li><b>Repository access → Only select repositories →</b> nur dein Daten-Repo wählen.</li>
         <li><b>Permissions → Contents → Read and write.</b> Sonst nichts.</li>
         <li>Token kopieren und hier einfügen.</li>
       </ol>
-      <div class="hint" style="font-size:12px;color:var(--muted)">Der Token kann nur dieses eine Repo lesen/schreiben. Teile ihn mit niemandem.</div>
     </details>
+    </div>
     <div class="actions"><button class="btn primary" data-act="verbinden">Speichern &amp; verbinden</button></div>
     <div id="s-status" style="font-size:14px;color:var(--muted)">${cfgOk()
-      ? (S.letzterSync ? 'Zuletzt synchronisiert: ' + new Date(S.letzterSync).toLocaleTimeString('de-DE') : 'Verbunden') + (c.login ? ' · angemeldet als ' + esc(c.login) : '')
+      ? (S.letzterSync ? 'Zuletzt synchronisiert: ' + new Date(S.letzterSync).toLocaleTimeString('de-DE') : 'Verbunden') + (istServer() ? ' · eigener Server' : (c.login ? ' · GitHub: ' + esc(c.login) : ''))
       : 'Nicht verbunden'}</div>
   </div>
 
@@ -615,6 +651,10 @@ function binden(view, r) {
   micBinden(view);
   segBinden(view, (name, wert) => {
     if (name === 'theme') { localStorage.setItem('pl_theme', wert); document.documentElement.dataset.theme = wert; }
+    if (name === 'art') {
+      $('#s-server').style.display = wert === 'server' ? 'flex' : 'none';
+      $('#s-github').style.display = wert === 'server' ? 'none' : 'flex';
+    }
   });
   $$('[data-act]', view).forEach((b) => b.addEventListener('click', () => aktion(b.dataset.act, r)));
 }
@@ -649,17 +689,23 @@ async function aktion(act, r) {
       repo: $('#s-repo').value.trim(),
       path: $('#s-path').value.trim() || 'liste.json',
       token: $('#s-token').value.trim(),
+      art: segWert(document, 'art'),
+      server: $('#s-url').value.trim(),
+      schluessel: $('#s-key').value.trim(),
     };
     const st = $('#s-status');
     st.textContent = 'Prüfe Verbindung …';
     try {
-      const u = await fetch('https://api.github.com/user', { headers: ghHeaders() });
-      if (u.ok) S.cfg.login = (await u.json()).login;
+      if (!istServer()) {
+        const u = await fetch('https://api.github.com/user', { headers: ghHeaders() });
+        if (u.ok) S.cfg.login = (await u.json()).login;
+      }
       localStorage.setItem('pl_cfg', JSON.stringify(S.cfg));
       S.syncFehler = '';
       await sync();
       if ($('#sync-state').classList.contains('err')) throw new Error(S.syncFehler);
-      if (!S.doc.settings.admin && S.cfg.login) { S.doc.settings.admin = S.cfg.login; aendern(S.doc); }
+      const ich = S.cfg.login || S.cfg.name;
+      if (!S.doc.settings.admin && ich) { S.doc.settings.admin = ich; aendern(S.doc); }
       toast('Verbunden ✓');
       render();
     } catch (e) {
