@@ -110,6 +110,20 @@ class Handler(BaseHTTPRequestHandler):
         a = self.headers.get("Authorization", "")
         ok = a.startswith("Bearer ") and hmac.compare_digest(a[7:].strip(), SCHLUESSEL)
         if not ok:
+            # Fehlersuche ohne den Schlüssel zu verraten: was kam an?
+            t = a[7:].strip() if a.startswith("Bearer ") else ""
+            if not a:
+                grund = "kein Authorization-Header"
+            elif not t:
+                grund = "Header ohne 'Bearer '"
+            else:
+                gleich = sum(x == y for x, y in zip(t, SCHLUESSEL))
+                grund = f"Länge {len(t)}/{len(SCHLUESSEL)}, {gleich} Zeichen an gleicher Stelle"
+                abw = [i for i, (x, y) in enumerate(zip(t, SCHLUESSEL)) if x != y][:3]
+                if abw:
+                    grund += f", erste Abweichung an Stelle {abw[0] + 1}" + (
+                        " (nur Groß/Klein)" if t[abw[0]].lower() == SCHLUESSEL[abw[0]].lower() else "")
+            print(f"401: {grund} – {self.headers.get('User-Agent', '?')[:60]}", flush=True)
             self._json(401, {"fehler": "Schlüssel fehlt oder falsch"})
         return ok
 
