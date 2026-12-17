@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.4.2';
+const VERSION = '1.4.3';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -264,6 +264,10 @@ async function ghFehler(res) {
   return new Error(msg);
 }
 
+/** Die Android-App (Capacitor) schickt keine eigenen Header mit – dort geht der Schlüssel in die (HTTPS-)Adresse. */
+function schluesselQuery() {
+  return window.Capacitor?.isNativePlatform?.() ? '?k=' + encodeURIComponent(S.cfg.schluessel || '') : '';
+}
 function serverHeaders() {
   // X-Schluessel zusätzlich: die Android-App (Capacitor) lässt den Authorization-Header weg
   return { Authorization: 'Bearer ' + S.cfg.schluessel, 'X-Schluessel': S.cfg.schluessel, 'Content-Type': 'application/json' };
@@ -287,7 +291,7 @@ async function holeRemote() {
       let res;
       try {
         // Heimnetz schnell aufgeben (unterwegs nicht erreichbar), Tailscale darf länger brauchen
-        res = await mitTimeout(fetch(basis + '/api/liste', { headers: serverHeaders(), cache: 'no-store' }), basis === heimUrl() && kandidaten.length > 1 ? 3000 : 15000);
+        res = await mitTimeout(fetch(basis + '/api/liste' + schluesselQuery(), { headers: serverHeaders(), cache: 'no-store' }), basis === heimUrl() && kandidaten.length > 1 ? 3000 : 15000);
       } catch (e) { netzFehler = e; continue; }
       if (!res.ok) throw await serverFehler(res);
       const j = await res.json();
@@ -315,7 +319,7 @@ async function holeRemote() {
 
 async function schreibeRemote(doc, sha) {
   if (istServer()) {
-    const res = await mitTimeout(fetch((serverBasis || serverUrl()) + '/api/liste', { method: 'PUT', headers: serverHeaders(), body: JSON.stringify({ doc, version: sha }) }), 15000);
+    const res = await mitTimeout(fetch((serverBasis || serverUrl()) + '/api/liste' + schluesselQuery(), { method: 'PUT', headers: serverHeaders(), body: JSON.stringify({ doc, version: sha }) }), 15000);
     if (res.status === 409) return { konflikt: true };
     if (!res.ok) throw await serverFehler(res);
     return { sha: (await res.json()).version };

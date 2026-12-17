@@ -1,7 +1,7 @@
 {
-  "version": "1.4.2",
+  "version": "1.4.3",
   "datum": "2026-12-17",
   "neu": [
-    "Verbindung in der Android-App repariert: der Schlüssel kommt jetzt sicher beim Server an"
+    "Android-App: Schlüssel kommt jetzt sicher beim Server an"
   ]
 }

@@ -111,6 +111,12 @@ class Handler(BaseHTTPRequestHandler):
         if not a and self.headers.get("X-Schluessel"):
             # Ersatzweg: die Android-App (Capacitor) verliert den Authorization-Header manchmal
             a = "Bearer " + self.headers.get("X-Schluessel", "")
+        if not a:
+            # letzter Ersatzweg: ?k=<Schlüssel> (nur HTTPS; das Protokoll schreibt keine Query mit)
+            from urllib.parse import parse_qs
+            k = parse_qs(urlparse(self.path).query).get("k", [""])[0]
+            if k:
+                a = "Bearer " + k
         ok = a.startswith("Bearer ") and hmac.compare_digest(a[7:].strip(), SCHLUESSEL)
         if not ok:
             # Fehlersuche ohne den Schlüssel zu verraten: was kam an?
