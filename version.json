@@ -1,9 +1,7 @@
 {
-  "version": "1.4.1",
+  "version": "1.4.2",
   "datum": "2026-12-17",
   "neu": [
-    "„Verbunden ✓“ erscheint nur noch, wenn es wirklich geklappt hat",
-    "Bei falschem Schlüssel zeigt die App, wie viele Zeichen eingegeben sind (richtig: 43)",
-    "Leerzeichen und Zeilenumbrüche im kopierten Schlüssel werden automatisch entfernt"
+    "Verbindung in der Android-App repariert: der Schlüssel kommt jetzt sicher beim Server an"
   ]
 }

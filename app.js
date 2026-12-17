@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -265,7 +265,8 @@ async function ghFehler(res) {
 }
 
 function serverHeaders() {
-  return { Authorization: 'Bearer ' + S.cfg.schluessel, 'Content-Type': 'application/json' };
+  // X-Schluessel zusätzlich: die Android-App (Capacitor) lässt den Authorization-Header weg
+  return { Authorization: 'Bearer ' + S.cfg.schluessel, 'X-Schluessel': S.cfg.schluessel, 'Content-Type': 'application/json' };
 }
 async function serverFehler(res) {
   if (res.status === 401) {

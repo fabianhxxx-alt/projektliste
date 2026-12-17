@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", art)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Schluessel")
         self.send_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
         self.send_header("Cache-Control", "no-store")
         if laenge is not None:
@@ -108,6 +108,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _erlaubt(self):
         a = self.headers.get("Authorization", "")
+        if not a and self.headers.get("X-Schluessel"):
+            # Ersatzweg: die Android-App (Capacitor) verliert den Authorization-Header manchmal
+            a = "Bearer " + self.headers.get("X-Schluessel", "")
         ok = a.startswith("Bearer ") and hmac.compare_digest(a[7:].strip(), SCHLUESSEL)
         if not ok:
             # Fehlersuche ohne den Schlüssel zu verraten: was kam an?
