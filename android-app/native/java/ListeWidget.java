@@ -1,5 +1,6 @@
 package de.projektliste.app;
 
+import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
@@ -8,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.io.BufferedReader;
@@ -22,13 +25,66 @@ import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Startbildschirm-Widget: Zähler + wichtigste offene Punkte. Holt alle 30 Min selbst frische Daten vom Server. */
+/**
+ * Startbildschirm-Widget: Zähler + wichtigste offene Punkte.
+ * Aktualisierung: jede Minute, solange der Bildschirm an ist (Alarm ohne Aufwecken → kein Akku-Verbrauch im Standby),
+ * sofort beim Antippen der Uhrzeit, und sofort bei jeder Änderung, solange die App offen ist.
+ */
 public class ListeWidget extends AppWidgetProvider {
     static final String PREFS = "projektliste_widget";
+    static final String TICK = "de.projektliste.app.WIDGET_TICK";
+    static final String JETZT = "de.projektliste.app.WIDGET_JETZT";
+    static final long TAKT = 60_000L;
     static final int[] ZEILEN = {R.id.w_z1, R.id.w_z2, R.id.w_z3, R.id.w_z4, R.id.w_z5};
+
+    static PendingIntent signal(Context ctx, String aktion, int code) {
+        Intent i = new Intent(ctx, ListeWidget.class).setAction(aktion);
+        return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Minuten-Takt einplanen. ELAPSED_REALTIME (ohne _WAKEUP): weckt das Handy nie, läuft nur, wenn es ohnehin wach ist. */
+    static void taktPlanen(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.setRepeating(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + TAKT, TAKT, signal(ctx, TICK, 10));
+    }
+
+    @Override
+    public void onEnabled(Context ctx) { taktPlanen(ctx); }
+
+    @Override
+    public void onDisabled(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am != null) am.cancel(signal(ctx, TICK, 10));
+    }
+
+    @Override
+    public void onReceive(Context ctx, Intent intent) {
+        String a = intent.getAction();
+        if (!TICK.equals(a) && !JETZT.equals(a)) { super.onReceive(ctx, intent); return; }
+        if (TICK.equals(a)) {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return;   // Bildschirm aus: nichts tun
+        } else {
+            neuLadenAnzeigen(ctx);
+        }
+        final PendingResult pr = goAsync();
+        new Thread(() -> {
+            try { holen(ctx); } catch (Exception ignored) { /* offline: alter Stand bleibt */ }
+            finally { alleZeichnen(ctx); pr.finish(); }
+        }).start();
+    }
+
+    static void neuLadenAnzeigen(Context ctx) {
+        AppWidgetManager m = AppWidgetManager.getInstance(ctx);
+        int[] ids = m.getAppWidgetIds(new ComponentName(ctx, ListeWidget.class));
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.liste_widget);
+        v.setTextViewText(R.id.w_zeit, "lädt …");
+        for (int id : ids) m.partiallyUpdateAppWidget(id, v);
+    }
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager m, int[] ids) {
+        taktPlanen(ctx);   // auch nach Neustart wieder einplanen
         zeichnen(ctx, m, ids);
         final PendingResult pr = goAsync();
         new Thread(() -> {
@@ -57,6 +113,7 @@ public class ListeWidget extends AppWidgetProvider {
         c.setConnectTimeout(15000);
         c.setReadTimeout(20000);
         c.setRequestProperty("Authorization", "Bearer " + schluessel);
+        c.setUseCaches(false);
         if (c.getResponseCode() != 200) return;
         StringBuilder sb = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"))) {
@@ -101,7 +158,7 @@ public class ListeWidget extends AppWidgetProvider {
             JSONObject it = in.optJSONObject(i);
             if (!lebt(it) || "erledigt".equals(it.optString("status"))) continue;
             inbox++;
-            punkte.add(punkt(it, "Inbox"));
+            punkte.add(punkt(it, "Ideen"));
         }
         punkte.sort((a, b) -> {
             int r = rang(a.optString("s")) - rang(b.optString("s"));
@@ -132,6 +189,7 @@ public class ListeWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.w_root, oeffnen(ctx, null, 1));
         v.setOnClickPendingIntent(R.id.w_neu, oeffnen(ctx, "neu", 2));
         v.setOnClickPendingIntent(R.id.w_k_fragen, oeffnen(ctx, "fragen", 3));
+        v.setOnClickPendingIntent(R.id.w_zeit, signal(ctx, JETZT, 11));
         String roh = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("daten", "");
         try {
             JSONObject d = new JSONObject(roh.isEmpty() ? "{}" : roh);
@@ -142,7 +200,7 @@ public class ListeWidget extends AppWidgetProvider {
             v.setTextColor(R.id.w_plaene, d.optInt("plaene") > 0 ? Color.parseColor("#A78BFA") : Color.WHITE);
             v.setTextViewText(R.id.w_inbox, String.valueOf(d.optInt("inbox")));
             long zeit = d.optLong("zeit", 0);
-            v.setTextViewText(R.id.w_zeit, zeit > 0 ? new SimpleDateFormat("HH:mm", Locale.GERMANY).format(new Date(zeit)) : "");
+            v.setTextViewText(R.id.w_zeit, (zeit > 0 ? new SimpleDateFormat("HH:mm", Locale.GERMANY).format(new Date(zeit)) : "") + "  ↻");
             JSONArray pk = d.optJSONArray("punkte");
             int n = pk == null ? 0 : pk.length();
             for (int i = 0; i < ZEILEN.length; i++) {

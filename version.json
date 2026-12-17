@@ -1,9 +1,9 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.1",
   "datum": "2026-12-17",
   "neu": [
-    "Inbox heißt jetzt „Ideen“: Idee antippen und jederzeit Ergänzungen dazuschreiben",
-    "Bei jeder Idee und Ergänzung steht, wer, von welchem Gerät (Handy/PC/Claude) und wann",
-    "Ideen mit neuen Ergänzungen rutschen nach oben"
+    "Handy-Widget: aktualisiert sich jede Minute, solange der Bildschirm an ist",
+    "Uhrzeit im Widget antippen = sofort neu laden",
+    "Neue App-Version (APK) nötig – Update-Fenster zeigt den Download"
   ]
 }
