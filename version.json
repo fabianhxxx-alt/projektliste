@@ -1,12 +1,9 @@
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "datum": "2026-12-17",
   "neu": [
-    "Live: Änderungen erscheinen in 1–2 Sekunden auf allen Geräten (oben steht „live“)",
-    "Abhaken und Löschen lassen sich rückgängig machen",
-    "Neu: Papierkorb – Gelöschtes 30 Tage zurückholen",
-    "Neu: „Wichtig“ – alle Punkte mit hoher Priorität aus allen Projekten",
-    "Kurzanleitung in den Einstellungen",
-    "Server bremst falsche Schlüssel-Versuche aus"
+    "Inbox heißt jetzt „Ideen“: Idee antippen und jederzeit Ergänzungen dazuschreiben",
+    "Bei jeder Idee und Ergänzung steht, wer, von welchem Gerät (Handy/PC/Claude) und wann",
+    "Ideen mit neuen Ergänzungen rutschen nach oben"
   ]
 }

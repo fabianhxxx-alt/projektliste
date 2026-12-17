@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -132,7 +132,7 @@ function widgetDaten() {
       punkte.push({ t: it.title, s: it.status, p: it.priority, proj: p.name });
     }
   }
-  for (const it of lebend(S.doc.inbox)) if (it.status !== 'erledigt') { inbox++; punkte.push({ t: it.title, s: it.status, p: it.priority, proj: 'Inbox' }); }
+  for (const it of lebend(S.doc.inbox)) if (it.status !== 'erledigt') { inbox++; punkte.push({ t: it.title, s: it.status, p: it.priority, proj: 'Ideen' }); }
   punkte.sort((a, b) => (RANG[a.s] ?? 3) - (RANG[b.s] ?? 3) || (PRIO[a.p] ?? 1) - (PRIO[b.p] ?? 1));
   return { offen, fragen, plaene, inbox, punkte: punkte.slice(0, 6), zeit: Date.now() };
 }
@@ -162,12 +162,16 @@ function aendern(ent) {
 }
 
 const autor = () => S.cfg.name || S.cfg.login || 'Ich';
+/** Von welchem Gerät kommt ein Eintrag? (für „woher kommt das“) */
+const geraet = () => window.Capacitor?.isNativePlatform?.() ? 'Handy'
+  : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Handy (Browser)' : 'PC';
+const herkunft = (wer, von, wann) => [wer, von, wann && datum(wann)].filter(Boolean).map(esc).join(' · ');
 
 function neuerEintrag(titel, extra = {}) {
   const t = jetzt();
   return {
     id: uid(), title: titel, description: '', notes: '', status: 'offen', priority: 'mittel',
-    created: t, updated: t, createdBy: autor(), log: [], question: '', answer: '', ...extra,
+    created: t, updated: t, createdBy: autor(), createdFrom: geraet(), log: [], question: '', answer: '', ...extra,
   };
 }
 
@@ -537,7 +541,7 @@ function render() {
   fab.hidden = ['einstellungen', 'fragen', 'wichtig', 'papierkorb'].includes(r.v);
   if (r.v === 'start') { $('#title').textContent = 'Projektliste'; view.innerHTML = startHtml(); fab.onclick = () => projektBlatt(); }
   if (r.v === 'projekt') { const p = projekt(r.id); $('#title').textContent = p.name; view.innerHTML = projektHtml(p); fab.onclick = () => eintragBlatt(null, p); }
-  if (r.v === 'inbox') { $('#title').textContent = 'Inbox'; view.innerHTML = inboxHtml(); fab.onclick = () => eintragBlatt(null, null); }
+  if (r.v === 'inbox') { $('#title').textContent = 'Ideen'; view.innerHTML = inboxHtml(); fab.onclick = () => eintragBlatt(null, null); }
   if (r.v === 'fragen') { $('#title').textContent = 'Fragen von Claude'; view.innerHTML = fragenHtml(); }
   if (r.v === 'wichtig') { $('#title').textContent = 'Wichtig'; view.innerHTML = wichtigHtml(); }
   if (r.v === 'papierkorb') { $('#title').textContent = 'Papierkorb'; view.innerHTML = papierkorbHtml(); }
@@ -584,7 +588,7 @@ function startHtml() {
   const inbox = lebend(S.doc.inbox).filter((x) => x.status !== 'erledigt');
   h += `<div class="card"><div class="project" data-go="#/inbox">
     <span class="dot" style="background:var(--muted)"></span>
-    <div class="body"><div class="name">Inbox</div><div class="meta">Schnelle Ideen ohne Projekt · ${inbox.length} offen</div></div>${icon.chev}</div></div>`;
+    <div class="body"><div class="name">Ideen</div><div class="meta">${inbox.length ? `${inbox.length} Idee${inbox.length > 1 ? 'n' : ''} · antippen zum Weiterspinnen` : 'Einfälle festhalten und weiterspinnen'}</div></div>${icon.chev}</div></div>`;
 
   const projekte = lebend(S.doc.projects).sort(nachPos);
   const aktiv = projekte.filter((p) => !p.archived);
@@ -607,7 +611,7 @@ function startHtml() {
 /** Alle offenen Punkte mit hoher Priorität, aus allen aktiven Projekten + Inbox */
 function wichtigListe() {
   return [
-    ...lebend(S.doc.inbox).map((item) => ({ item, project: { name: 'Inbox' } })),
+    ...lebend(S.doc.inbox).map((item) => ({ item, project: { name: 'Ideen' } })),
     ...alleEintraege().filter(({ project }) => !project.archived),
   ].filter(({ item }) => item.priority === 'hoch' && item.status !== 'erledigt');
 }
@@ -622,7 +626,7 @@ function wichtigHtml() {
 function papierkorbListe() {
   const l = [];
   const punkte = (items, name) => (items || []).filter((it) => it.deleted && !it.verschoben).forEach((it) => l.push({ art: 'punkt', ent: it, wo: name }));
-  punkte(S.doc.inbox, 'Inbox');
+  punkte(S.doc.inbox, 'Ideen');
   for (const p of S.doc.projects || []) {
     if (p.deleted) { l.push({ art: 'projekt', ent: p, wo: 'Projekt' }); continue; }
     for (const sec of lebend(p.sections)) punkte(sec.items, p.name);
@@ -641,7 +645,7 @@ function papierkorbHtml() {
 
 function suchHtml(q) {
   const treffer = [
-    ...lebend(S.doc.inbox).map((item) => ({ item, project: { name: 'Inbox' } })),
+    ...lebend(S.doc.inbox).map((item) => ({ item, project: { name: 'Ideen' } })),
     ...alleEintraege(),
   ].filter(({ item }) => [item.title, item.description, item.notes].some((t) => String(t || '').toLowerCase().includes(q)));
   if (!treffer.length) return '<div class="card empty">Nichts gefunden.</div>';
@@ -662,7 +666,8 @@ function projektZeile(p) {
 function eintragZeile(it) {
   const tags = [];
   if (it.status !== 'offen' && it.status !== 'erledigt') tags.push(`<span class="badge ${it.status}">${STATUS[it.status] || it.status}</span>`);
-  if (it.log?.length) tags.push(`<span class="badge">${it.log.length} Notiz${it.log.length > 1 ? 'en' : ''}</span>`);
+  const erg = lebend(it.log).length;
+  if (erg) tags.push(`<span class="badge">${erg} Ergänzung${erg > 1 ? 'en' : ''}</span>`);
   return `<div class="item ${it.status === 'erledigt' ? 'done' : ''}" data-item="${it.id}">
     <span class="prio ${esc(it.priority)}"></span>
     <button class="check" data-toggle="${it.id}" aria-label="Abhaken">${icon.check}</button>
@@ -706,13 +711,24 @@ function projektHtml(p) {
   return h;
 }
 
+function ideeZeile(it) {
+  const erg = lebend(it.log);
+  const letzte = erg[erg.length - 1];
+  return eintragZeile(it).replace(/<\/div><\/div>$/, `
+      <div class="herkunft">${herkunft(it.createdBy, it.createdFrom, it.created)}</div>
+      ${letzte ? `<div class="letzte">↳ ${esc(String(letzte.text).slice(0, 90))}${String(letzte.text).length > 90 ? ' …' : ''}
+        <span>${herkunft(letzte.by, letzte.von, letzte.at)}</span></div>` : ''}</div></div>`);
+}
 function inboxHtml() {
-  const items = sortiert(S.doc.inbox);
+  // neueste Aktivität zuerst: was gerade ergänzt wurde, steht oben
+  const aktiv = (it) => String(lebend(it.log).slice(-1)[0]?.at || it.created);
+  const items = sortiert(S.doc.inbox).sort((a, b) => (a.status === 'erledigt') - (b.status === 'erledigt') || aktiv(b).localeCompare(aktiv(a)));
   const fertig = lebend(S.doc.inbox).filter((i) => i.status === 'erledigt').length;
-  return `<div class="toolbar"><span style="color:var(--muted);font-size:14px">Ideen schnell festhalten, später einem Projekt zuordnen.</span>
+  return `<div class="toolbar"><span style="color:var(--muted);font-size:14px">Einfall aufschreiben – antippen, um etwas zu ergänzen. Fertig gedacht? In ein Projekt verschieben.</span>
     <span class="grow"></span><button class="chip ${S.zeigeErledigt ? 'on' : ''}" data-act="erledigt">Erledigte (${fertig})</button></div>
-    <div class="card">${items.length ? items.map(eintragZeile).join('') : '<div class="empty">Leer – gut so.</div>'}
-    <div class="quick"><input placeholder="Idee festhalten …" data-quick="inbox" id="q-inbox" enterkeyhint="done">${micHtml('#q-inbox')}</div></div>`;
+    <div class="card">
+    <div class="quick" style="border-top:0"><input placeholder="Neue Idee …" data-quick="inbox" id="q-inbox" enterkeyhint="done">${micHtml('#q-inbox')}</div>
+    ${items.length ? items.map(ideeZeile).join('') : '<div class="empty">Noch keine Ideen – schreib oben die erste rein.</div>'}</div>`;
 }
 
 function fragenHtml() {
@@ -738,7 +754,7 @@ function einstellungenHtml() {
   <div class="card pad" style="font-size:14px;line-height:1.5">
     <b>+</b> unten rechts: neues Projekt bzw. neuer Punkt · <b>Kreis</b> antippen: erledigt (mit Rückgängig)<br>
     <b>Punkt</b> antippen: bearbeiten, Priorität, verschieben, löschen · 🎤 = diktieren<br>
-    <b>Inbox</b>: schnelle Ideen ohne Projekt · <b>Wichtig</b>: alles mit Priorität „Hoch“<br>
+    <b>Ideen</b>: Einfall aufschreiben, antippen und Ergänzungen dazuschreiben – mit Wer/Gerät/Wann · <b>Wichtig</b>: alles mit Priorität „Hoch“<br>
     <b>Claude</b>: am PC „schau in meine Projektliste“ – Fragen/Pläne von Claude erscheinen oben orange<br>
     Oben rechts <b>live</b> = Änderungen kommen in Sekunden auf allen Geräten an.
   </div>
@@ -1054,11 +1070,13 @@ function eintragBlatt(it, p, s) {
   // Ziel-Auswahl: im Projekt = Abschnitte; in der Inbox = Projekte/Abschnitte (verschieben)
   const zielOptionen = p
     ? abschnitte.map((x) => `<option value="${p.id}|${x.id}" ${s?.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')
-      + '<option value="inbox|">→ in die Inbox</option>'
-    : '<option value="inbox|" selected>Inbox</option>' + projekte.map((pp) => lebend(pp.sections).sort(nachPos)
+      + '<option value="inbox|">→ zu den Ideen</option>'
+    : '<option value="inbox|" selected>Ideen</option>' + projekte.map((pp) => lebend(pp.sections).sort(nachPos)
       .map((x) => `<option value="${pp.id}|${x.id}">${esc(pp.name)} → ${esc(x.name)}</option>`).join('')).join('');
-  const log = (it?.log || []).map((l) => `<div class="log"><div class="when">${esc(l.by || '')} · ${datum(l.at)}</div>${esc(l.text)}</div>`).join('');
-  blatt(`<h3>${neu ? 'Neuer Punkt' : 'Punkt'}</h3>
+  const logZeile = (l) => `<div class="log"><div class="when">${herkunft(l.by, l.von, l.at)}</div>${esc(l.text)}</div>`;
+  const log = lebend(it?.log).map(logZeile).join('');
+  const istIdee = !p;
+  blatt(`<h3>${neu ? (istIdee ? 'Neue Idee' : 'Neuer Punkt') : (istIdee ? 'Idee' : 'Punkt')}</h3>
     ${it?.status === 'frage' ? `<div class="question"><b>Claude fragt:</b> ${esc(it.question || '(siehe Notizen)')}
       <label class="field" style="margin-top:8px"><span>Deine Antwort</span>
       <div style="display:flex;gap:4px"><textarea id="e-answer" style="flex:1" autofocus>${esc(it.answer || '')}</textarea>${micHtml('#e-answer')}</div></label></div>` : ''}
@@ -1077,12 +1095,29 @@ function eintragBlatt(it, p, s) {
         `<option value="${k}" ${(it?.status || 'offen') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="field"><span>${p ? 'Abschnitt' : 'Wohin'}</span><select id="e-ziel">${zielOptionen}</select></label>
     </div>
-    ${log ? `<div class="field"><span>Verlauf</span>${log}</div>` : ''}
-    ${it ? `<div style="font-size:12px;color:var(--muted)">Angelegt ${datum(it.created)}${it.createdBy ? ' von ' + esc(it.createdBy) : ''} · geändert ${datum(it.updated)}</div>` : ''}
+    ${it ? `<div class="field"><span>Ergänzungen</span><div id="e-log">${log || '<div class="leer-log">Noch nichts ergänzt.</div>'}</div>
+      <div style="display:flex;gap:4px;margin-top:6px"><input id="e-erg" style="flex:1" placeholder="Was kommt dazu? …" enterkeyhint="send">${micHtml('#e-erg')}
+      <button type="button" class="btn small" id="e-erg-ok">Ergänzen</button></div></div>` : ''}
+    ${it ? `<div style="font-size:12px;color:var(--muted)">Angelegt: ${herkunft(it.createdBy, it.createdFrom, it.created)} · geändert ${datum(it.updated)}</div>` : ''}
     <div class="actions">
       ${!neu ? '<button type="button" class="btn danger left" id="e-del">Löschen</button>' : ''}
       <button class="btn" data-close>Abbrechen</button><button class="btn primary" id="e-save">${neu ? 'Hinzufügen' : 'Speichern'}</button></div>`, (f) => {
     segBinden(f);
+    // Ergänzung sofort speichern (Blatt bleibt offen, Live-Sync verteilt sie)
+    const ergaenzen = () => {
+      const feld = $('#e-erg', f);
+      const text = feld?.value.trim();
+      if (!text) return;
+      const eintrag = { id: uid(), at: jetzt(), updated: jetzt(), by: autor(), von: geraet(), text };
+      it.log = [...(it.log || []), eintrag];
+      feld.value = '';
+      $('.leer-log', f)?.remove();
+      $('#e-log', f).insertAdjacentHTML('beforeend', logZeile(eintrag));
+      aendern(it);
+      toast('Ergänzt ✓');
+    };
+    $('#e-erg-ok', f)?.addEventListener('click', ergaenzen);
+    $('#e-erg', f)?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ergaenzen(); } });
     const speichern = (extra) => {
       const titel = $('#e-title', f).value.trim();
       if (!titel) { $('#e-title', f).focus(); return; }
@@ -1094,13 +1129,13 @@ function eintragBlatt(it, p, s) {
       });
       const antwort = $('#e-answer', f)?.value.trim();
       if (antwort && vorherStatus === 'frage') {
-        ziel.log = [...(ziel.log || []), { id: uid(), at: jetzt(), by: autor(), text: `Frage: ${ziel.question}\nAntwort: ${antwort}` }];
+        ziel.log = [...(ziel.log || []), { id: uid(), at: jetzt(), updated: jetzt(), by: autor(), von: geraet(), text: `Frage: ${ziel.question}\nAntwort: ${antwort}` }];
         ziel.question = ''; ziel.answer = '';
         if (ziel.status === 'frage') ziel.status = 'offen';
       }
       if (extra === 'freigeben') {
         ziel.status = 'freigegeben';
-        ziel.log = [...(ziel.log || []), { id: uid(), at: jetzt(), by: autor(), text: 'Plan freigegeben ✓' }];
+        ziel.log = [...(ziel.log || []), { id: uid(), at: jetzt(), updated: jetzt(), by: autor(), von: geraet(), text: 'Plan freigegeben ✓' }];
       }
       if (ziel.status === 'erledigt' && vorherStatus !== 'erledigt') ziel.doneAt = jetzt();
       // Ort bestimmen / verschieben
