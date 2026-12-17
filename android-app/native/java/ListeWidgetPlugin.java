@@ -29,6 +29,21 @@ public class ListeWidgetPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Neueste Handy-App laden und den Android-Installer öffnen. */
+    @PluginMethod
+    public void apkInstallieren(PluginCall call) {
+        String version = call.getString("version");
+        if (version == null || version.isEmpty()) { call.reject("keine Version"); return; }
+        new Thread(() -> {
+            try {
+                Updater.installieren(getContext(), version);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Fehler" : e.getMessage());
+            }
+        }).start();
+    }
+
     @PluginMethod
     public void aktion(PluginCall call) {
         String a = "";

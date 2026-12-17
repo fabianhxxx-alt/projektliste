@@ -60,7 +60,14 @@ public class ListeWidget extends AppWidgetProvider {
     @Override
     public void onReceive(Context ctx, Intent intent) {
         String a = intent.getAction();
-        if (!TICK.equals(a) && !JETZT.equals(a)) { super.onReceive(ctx, intent); return; }
+        // Nach Neustart oder App-Update: Takt neu einplanen, ohne dass die App geöffnet werden muss
+        boolean neustart = Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a);
+        if (neustart) {
+            AppWidgetManager m = AppWidgetManager.getInstance(ctx);
+            if (m.getAppWidgetIds(new ComponentName(ctx, ListeWidget.class)).length == 0) return;
+            taktPlanen(ctx);
+        }
+        if (!TICK.equals(a) && !JETZT.equals(a) && !neustart) { super.onReceive(ctx, intent); return; }
         if (TICK.equals(a)) {
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             if (pm != null && !pm.isInteractive()) return;   // Bildschirm aus: nichts tun
@@ -70,6 +77,7 @@ public class ListeWidget extends AppWidgetProvider {
         final PendingResult pr = goAsync();
         new Thread(() -> {
             try { holen(ctx); } catch (Exception ignored) { /* offline: alter Stand bleibt */ }
+            try { Updater.pruefen(ctx, !TICK.equals(a)); } catch (Exception ignored) { }
             finally { alleZeichnen(ctx); pr.finish(); }
         }).start();
     }
@@ -189,8 +197,12 @@ public class ListeWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.w_root, oeffnen(ctx, null, 1));
         v.setOnClickPendingIntent(R.id.w_neu, oeffnen(ctx, "neu", 2));
         v.setOnClickPendingIntent(R.id.w_k_fragen, oeffnen(ctx, "fragen", 3));
-        v.setOnClickPendingIntent(R.id.w_zeit, signal(ctx, JETZT, 11));
-        String roh = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("daten", "");
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String apkNeu = prefs.getString("apk_neu", "");
+        if (!apkNeu.isEmpty() && Updater.vergleiche(apkNeu, Updater.installiert(ctx)) <= 0) apkNeu = "";
+        // Neue Handy-App da? Dann führt die Uhrzeit-Ecke direkt zur Installation
+        v.setOnClickPendingIntent(R.id.w_zeit, apkNeu.isEmpty() ? signal(ctx, JETZT, 11) : oeffnen(ctx, "update", 4));
+        String roh = prefs.getString("daten", "");
         try {
             JSONObject d = new JSONObject(roh.isEmpty() ? "{}" : roh);
             v.setTextViewText(R.id.w_offen, String.valueOf(d.optInt("offen")));
@@ -200,7 +212,9 @@ public class ListeWidget extends AppWidgetProvider {
             v.setTextColor(R.id.w_plaene, d.optInt("plaene") > 0 ? Color.parseColor("#A78BFA") : Color.WHITE);
             v.setTextViewText(R.id.w_inbox, String.valueOf(d.optInt("inbox")));
             long zeit = d.optLong("zeit", 0);
-            v.setTextViewText(R.id.w_zeit, (zeit > 0 ? new SimpleDateFormat("HH:mm", Locale.GERMANY).format(new Date(zeit)) : "") + "  ↻");
+            v.setTextViewText(R.id.w_zeit, !apkNeu.isEmpty() ? "Update ⬇"
+                    : (zeit > 0 ? new SimpleDateFormat("HH:mm", Locale.GERMANY).format(new Date(zeit)) : "") + "  ↻");
+            v.setTextColor(R.id.w_zeit, apkNeu.isEmpty() ? Color.parseColor("#8A93A3") : Color.parseColor("#F59E0B"));
             JSONArray pk = d.optJSONArray("punkte");
             int n = pk == null ? 0 : pk.length();
             for (int i = 0; i < ZEILEN.length; i++) {

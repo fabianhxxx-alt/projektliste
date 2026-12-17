@@ -1,9 +1,11 @@
 {
-  "version": "1.6.1",
+  "version": "1.7.0",
+  "apk": "1.7.0",
   "datum": "2026-12-17",
   "neu": [
-    "Handy-Widget: aktualisiert sich jede Minute, solange der Bildschirm an ist",
-    "Uhrzeit im Widget antippen = sofort neu laden",
-    "Neue App-Version (APK) nötig – Update-Fenster zeigt den Download"
+    "Updates laufen jetzt automatisch – kein „Jetzt aktualisieren“ mehr nötig",
+    "Neue Handy-App lädt sich selbst und öffnet den Installer (nur noch „Installieren“ tippen)",
+    "Widget läuft nach Neustart und App-Update von selbst weiter",
+    "Widget zeigt „Update ⬇“, wenn eine neue Handy-App bereitliegt"
   ]
 }

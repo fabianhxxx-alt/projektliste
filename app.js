@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -148,6 +148,7 @@ function widgetAktion() {
   widgetPlugin()?.aktion?.().then((r) => {
     if (r?.aktion === 'neu') eintragBlatt(null, null);
     if (r?.aktion === 'fragen') location.hash = '#/fragen';
+    if (r?.aktion === 'update') pruefeUpdate(true);
   }).catch(() => {});
 }
 
@@ -1182,16 +1183,51 @@ async function holeVersion() {
   return r.json();
 }
 
+/** Gibt es eine neuere Handy-App (APK) als die installierte? */
+const apkNeuer = (v) => IN_APP && v.apk && APK_VERSION && vergleiche(v.apk, APK_VERSION) > 0;
+
+/** Neue Handy-App laden und Android-Installer öffnen – dort nur noch „Installieren“ tippen. */
+async function apkUpdate(v, manuell) {
+  const nochmal = JSON.parse(localStorage.getItem('pl_apk_versuch') || '{}');
+  if (!manuell && nochmal.v === v.apk && Date.now() - nochmal.t < 6 * 3600e3) return;   // nicht dauernd nerven
+  localStorage.setItem('pl_apk_versuch', JSON.stringify({ v: v.apk, t: Date.now() }));
+  const plugin = widgetPlugin();
+  if (!plugin?.apkInstallieren) {
+    // ältere Handy-App kann sich noch nicht selbst aktualisieren → Download-Seite öffnen
+    if (manuell) window.open(APK_URL, '_blank');
+    return;
+  }
+  toast(`Neue Handy-App ${v.apk} wird geladen … gleich auf „Installieren“ tippen`);
+  try {
+    await plugin.apkInstallieren({ version: v.apk });
+  } catch (e) {
+    toast('App-Update fehlgeschlagen: ' + (e?.message || e));
+  }
+}
+
+/**
+ * Updates laufen automatisch:
+ *  - Web-Inhalte: neu laden, sobald nichts getippt wird (Daten werden vorher gesichert)
+ *  - Handy-App: APK laden, Installer öffnen
+ * „Nach Updates suchen“ macht dasselbe sofort.
+ */
 async function pruefeUpdate(manuell = false) {
   if (location.protocol === 'file:') return;
   try {
     const v = await holeVersion();
-    if (vergleiche(v.version, VERSION) > 0) {
-      const spaeter = JSON.parse(localStorage.getItem('pl_update_spaeter') || '{}');
-      if (!manuell && spaeter.v === v.version && Date.now() - spaeter.t < 6 * 3600e3) return;
-      if (!manuell && sheet.open) return;              // nicht mitten ins Bearbeiten platzen
-      updateBlatt(v);
-    } else if (manuell) toast(`Du hast die neueste Version (${VERSION})`);
+    const web = vergleiche(v.version, VERSION) > 0;
+    const apk = apkNeuer(v);
+    if (apk) await apkUpdate(v, manuell);
+    if (web) {
+      const tippt = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) && document.activeElement.value;
+      if (!manuell && (sheet.open || tippt)) { setTimeout(() => pruefeUpdate(), 60_000); return; }   // später nochmal
+      // Schutz vor Neulade-Schleife, falls GitHub Pages die neuen Dateien noch nicht ausliefert
+      const zuletzt = JSON.parse(localStorage.getItem('pl_auto_update') || '{}');
+      if (!manuell && zuletzt.v === v.version && Date.now() - zuletzt.t < 15 * 60e3) return;
+      localStorage.setItem('pl_auto_update', JSON.stringify({ v: v.version, t: Date.now() }));
+      toast(`Aktualisiere auf ${v.version} …`);
+      await installiereUpdate();
+    } else if (manuell && !apk) toast(`Alles aktuell (${VERSION}${IN_APP && APK_VERSION ? ' · Handy-App ' + APK_VERSION : ''})`);
   } catch {
     if (manuell) toast('Update-Prüfung fehlgeschlagen – offline?');
   }
@@ -1285,6 +1321,7 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - (S.updateGeprueft || 0) > 30 * 60e3) { S.updateGeprueft = Date.now(); pruefeUpdate(); }
 });
 zeigeNeuigkeiten().then(() => setTimeout(() => { S.updateGeprueft = Date.now(); pruefeUpdate(); }, 2500));
+setInterval(() => { if (!document.hidden) { S.updateGeprueft = Date.now(); pruefeUpdate(); } }, 30 * 60e3);
 window.addEventListener('online', () => planeSync(0));
 // WLAN/Mobilfunk-Wechsel (z. B. du kommst nach Hause): sofort senden
 navigator.connection?.addEventListener?.('change', () => planeSync(1500));

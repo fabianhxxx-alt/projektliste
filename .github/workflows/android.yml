@@ -58,11 +58,22 @@ jobs:
           if 'ListeWidget' not in m:
               r = ('<receiver android:name=".ListeWidget" android:exported="true" android:label="Projektliste">'
                    '<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>'
+                   '<intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" />'
+                   '<action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>'
                    '<meta-data android:name="android.appwidget.provider" android:resource="@xml/liste_widget_info" />'
-                   '</receiver>')
+                   '</receiver>'
+                   # Selbst-Update: geladene APK an den Installer weiterreichen
+                   '<provider android:name=".UpdateProvider" android:authorities="${applicationId}.updates"'
+                   ' android:exported="false" android:grantUriPermissions="true">'
+                   '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_pfade" />'
+                   '</provider>')
               m = m.replace('</application>', r + '</application>', 1)
+              for recht in ('REQUEST_INSTALL_PACKAGES', 'RECEIVE_BOOT_COMPLETED'):
+                  if recht not in m:
+                      m = m.replace('<application', f'<uses-permission android:name="android.permission.{recht}" />\n    <application', 1)
               open(p, 'w', encoding='utf-8').write(m)
-          print('Widget im Manifest:', 'ListeWidget' in m)
+          print('Widget im Manifest:', 'ListeWidget' in m, '| Update-Provider:', 'UpdateProvider' in m,
+                '| Rechte:', 'REQUEST_INSTALL_PACKAGES' in m and 'RECEIVE_BOOT_COMPLETED' in m)
           PY
           ls "$J"
           sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" android/app/build.gradle
