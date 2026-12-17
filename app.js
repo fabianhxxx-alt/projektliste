@@ -4,13 +4,15 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
 window.Capacitor?.Plugins?.App?.getInfo?.().then((i) => { APK_VERSION = i.version || ''; if (!heimnetzFaehig()) render(); }).catch(() => {});
 // Ab APK 1.3.0 laufen Anfragen nativ (CapacitorHttp) – nur so erreicht die App http:// im Heimnetz
 const heimnetzFaehig = () => !IN_APP || !APK_VERSION || vergleiche(APK_VERSION, '1.3.0') >= 0;
+const APP_HOME = 'https://fabianhxxx-alt.github.io/projektliste/';           // Hauptadresse der App
+const AUF_HAUPTADRESSE = IN_APP || location.href.startsWith(APP_HOME) || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const APK_URL = 'https://github.com/fabianhxxx-alt/projektliste/releases/latest';
 const SCHEMA = 1;
 const STATUS = {
@@ -98,6 +100,48 @@ function ladeLokal() {
 function speichereLokal() {
   localStorage.setItem('pl_doc', JSON.stringify(S.doc));
   if (S.sha) localStorage.setItem('pl_sha', S.sha);
+  widgetPlanen();
+}
+
+/* ---------------------------------------------------------------- Handy-Widget (Android-Startbildschirm) */
+const widgetPlugin = () => window.Capacitor?.Plugins?.ListeWidget;
+let widgetTimer = null;
+function widgetPlanen() {
+  if (!IN_APP || !widgetPlugin()) return;
+  clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(widgetSenden, 400);
+}
+function widgetDaten() {
+  const RANG = { frage: 0, plan: 1, in_arbeit: 2 }, PRIO = { hoch: 0, mittel: 1, niedrig: 2 };
+  let offen = 0, fragen = 0, plaene = 0, inbox = 0;
+  const punkte = [];
+  for (const p of lebend(S.doc.projects)) {
+    if (p.archived) continue;
+    for (const sec of lebend(p.sections)) for (const it of lebend(sec.items)) {
+      if (it.status === 'erledigt') continue;
+      offen++;
+      if (it.status === 'frage') fragen++;
+      if (it.status === 'plan') plaene++;
+      punkte.push({ t: it.title, s: it.status, p: it.priority, proj: p.name });
+    }
+  }
+  for (const it of lebend(S.doc.inbox)) if (it.status !== 'erledigt') { inbox++; punkte.push({ t: it.title, s: it.status, p: it.priority, proj: 'Inbox' }); }
+  punkte.sort((a, b) => (RANG[a.s] ?? 3) - (RANG[b.s] ?? 3) || (PRIO[a.p] ?? 1) - (PRIO[b.p] ?? 1));
+  return { offen, fragen, plaene, inbox, punkte: punkte.slice(0, 6), zeit: Date.now() };
+}
+function widgetSenden() {
+  const w = widgetPlugin();
+  if (!w) return;
+  const daten = { daten: JSON.stringify(widgetDaten()) };
+  if (istServer() && serverUrl() && S.cfg.schluessel) { daten.server = serverUrl(); daten.schluessel = S.cfg.schluessel; }
+  w.speichern(daten).catch(() => {});
+}
+// Tippen auf „+“ oder „Fragen“ im Widget öffnet die App mit dieser Aktion
+function widgetAktion() {
+  widgetPlugin()?.aktion?.().then((r) => {
+    if (r?.aktion === 'neu') eintragBlatt(null, null);
+    if (r?.aktion === 'fragen') location.hash = '#/fragen';
+  }).catch(() => {});
 }
 
 /** Nach jeder Änderung aufrufen. */
@@ -448,8 +492,9 @@ function zaehle(p) {
 function startHtml() {
   let h = '';
   if (!cfgOk()) {
-    h += `<div class="card pad"><b>Noch nicht verbunden.</b>
-      <div style="color:var(--muted);font-size:14px;margin:4px 0 10px">Deine Einträge bleiben bis dahin nur auf diesem Gerät. Verbinde die App, damit Claude zu Hause mitlesen kann.</div>
+    const nurSchluessel = istServer() && serverUrl() && !S.cfg.schluessel;
+    h += `<div class="card pad"><b>${nurSchluessel ? 'Fast fertig – nur noch der Schlüssel fehlt.' : 'Noch nicht verbunden.'}</b>
+      <div style="color:var(--muted);font-size:14px;margin:4px 0 10px">Deine Einträge bleiben bis dahin nur auf diesem Gerät. Verbinde die App, damit Claude zu Hause mitlesen kann.${AUF_HAUPTADRESSE ? '' : `<br>Tipp: Öffne die App am besten immer über <a href="${APP_HOME}">${APP_HOME.replace('https://', '')}</a> – Einstellungen werden pro Adresse gespeichert.`}</div>
       <button class="btn primary small" data-go="#/einstellungen">Jetzt verbinden</button></div>`;
   } else if (S.syncFehler && $('#sync-state').classList.contains('err')) {
     h += `<div class="card pad" style="border-color:var(--red)"><b>Synchronisieren fehlgeschlagen</b><div style="font-size:14px;color:var(--muted)">${esc(S.syncFehler)}</div></div>`;
@@ -1049,12 +1094,26 @@ if (IN_APP) {
 }
 
 ladeLokal();
+async function serverSelbstErkennen() {
+  if (IN_APP || AUF_HAUPTADRESSE || S.cfg.server || !/^https?:$/.test(location.protocol)) return;
+  try {
+    const r = await fetch('api/status', { cache: 'no-store' });
+    if (r.ok && (await r.json()).ok) {
+      S.cfg = { ...S.cfg, art: 'server', server: location.origin + location.pathname.replace(/[^/]*$/, '').replace(/\/$/, '') };
+      localStorage.setItem('pl_cfg', JSON.stringify(S.cfg));
+      render();
+    }
+  } catch { /* kein Projektliste-Server */ }
+}
 render();
-sync();
+serverSelbstErkennen().then(sync);
+widgetAktion();
+widgetPlanen();
 document.addEventListener('visibilitychange', () => {
   // App wird geschlossen/gewechselt: Ungesendetes sofort hochladen, nicht erst nach der Wartezeit
   if (document.hidden) { if (localStorage.getItem('pl_ungesendet') === '1') { clearTimeout(syncTimer); sync(); } return; }
   planeSync(0);
+  widgetAktion();
   if (Date.now() - (S.updateGeprueft || 0) > 30 * 60e3) { S.updateGeprueft = Date.now(); pruefeUpdate(); }
 });
 zeigeNeuigkeiten().then(() => setTimeout(() => { S.updateGeprueft = Date.now(); pruefeUpdate(); }, 2500));

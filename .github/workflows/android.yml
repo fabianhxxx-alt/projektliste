@@ -48,6 +48,23 @@ jobs:
           # http:// im Heimnetz erlauben (Projektliste-Server ohne VPN)
           grep -q usesCleartextTraffic android/app/src/main/AndroidManifest.xml || sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
           grep -o 'usesCleartextTraffic="[a-z]*"' android/app/src/main/AndroidManifest.xml
+          # Startbildschirm-Widget: Java-Klassen, Layouts und Eintrag im Manifest
+          J=android/app/src/main/java/de/projektliste/app
+          cp ../android-app/native/java/*.java "$J/"
+          cp -r ../android-app/native/res/. android/app/src/main/res/
+          python3 - <<'PY'
+          p = 'android/app/src/main/AndroidManifest.xml'
+          m = open(p, encoding='utf-8').read()
+          if 'ListeWidget' not in m:
+              r = ('<receiver android:name=".ListeWidget" android:exported="true" android:label="Projektliste">'
+                   '<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>'
+                   '<meta-data android:name="android.appwidget.provider" android:resource="@xml/liste_widget_info" />'
+                   '</receiver>')
+              m = m.replace('</application>', r + '</application>', 1)
+              open(p, 'w', encoding='utf-8').write(m)
+          print('Widget im Manifest:', 'ListeWidget' in m)
+          PY
+          ls "$J"
           sed -i "s/versionCode [0-9]*/versionCode $CODE/; s/versionName \"[^\"]*\"/versionName \"$VERSION\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 

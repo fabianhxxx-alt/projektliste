@@ -1,8 +1,9 @@
 {
-  "version": "1.3.1",
+  "version": "1.4.0",
   "datum": "2026-12-17",
   "neu": [
-    "Der Server ist jetzt überall unter seiner Adresse erreichbar – zu Hause und unterwegs, ohne VPN (wie der Kalender)",
-    "Heimnetz-Adresse ist nur noch ein optionaler Ersatzweg"
+    "Neu: Widget für den Handy-Startbildschirm – Zähler, wichtigste Punkte, „+“ für schnelle Ideen (neue App nötig)",
+    "Umschalter in den Einstellungen mit runden Ecken",
+    "Klarer Hinweis, wenn nur noch der Schlüssel fehlt; über den eigenen Server geöffnet trägt sich die Adresse selbst ein"
   ]
 }

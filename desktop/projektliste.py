@@ -1,8 +1,8 @@
 """App „Projektliste“ für die Desktop-Zentrale: deine Projekte, offene Punkte und Fragen von Claude.
 
-Daten: dieselbe JSON-Datei im privaten GitHub-Repo wie die Handy-App, gelesen mit der GitHub-CLI (`gh`).
-Einstellungen (Repo-Name, App-Adresse) kommen aus ~/.claude/skills/projektliste/config.json – dieselbe Datei,
-die auch Claude benutzt. Nur lesen; bearbeitet wird in der App (Doppelklick öffnet sie).
+Daten: vom eigenen Projektliste-Server (oder als Ersatz aus dem GitHub-Repo über `gh`).
+Einstellungen (Server, Schlüssel, App-Adresse) kommen aus ~/.claude/skills/projektliste/config.json – dieselbe
+Datei, die auch Claude benutzt. Nur lesen; bearbeitet wird in der App (Doppelklick öffnet sie, Rechtsklick hat mehr).
 """
 import base64
 import json
@@ -33,7 +33,7 @@ FELDER = [
     {"schluessel": "leere", "text": "Projekte ohne offene Punkte anzeigen", "art": "haken"},
 ]
 
-PAD, KOPF, KACHEL, ABST, P_ZEILE, I_ZEILE, FUSS = 14, 30, 50, 8, 34, 22, 26
+PAD, KOPF, KACHEL, ABST, P_ZEILE, I_ZEILE, FUSS, HINWEIS = 14, 30, 50, 8, 34, 22, 26, 30
 LILA, VIOLETT = (129, 140, 248), (167, 139, 250)
 PRIO_RANG = {"hoch": 0, "mittel": 1, "niedrig": 2}
 
@@ -140,26 +140,34 @@ class App:
         b = int(e.get("breite", 360))
         if not self.doc:
             return [Layout(b, PAD + KOPF + 44 + PAD, leer=True)]
-        _, zeilen = self.auswertung()
+        (_, fragen, _, _), zeilen = self.auswertung()
         h = PAD + KOPF + KACHEL + ABST + sum(P_ZEILE if z[0] == "p" else I_ZEILE for z in zeilen) + FUSS + PAD
+        if fragen:
+            h += HINWEIS
         if not zeilen:
-            h += 30
+            h += 34
         return [Layout(b, h, zeilen)]
 
     def ziehen(self, e, breite, hoehe, kante):
         werte = [320, 360, 440]
         return {"breite": min(werte, key=lambda w: abs(w - breite))}
 
-    def doppelklick(self):
+    def oeffnen(self, ziel=""):
         url = konfig().get("app_url")
         if url:
-            webbrowser.open(url)
+            webbrowser.open(url.split("#")[0] + ziel)
+
+    def doppelklick(self):
+        (_, fragen, _, _), _ = self.auswertung()
+        self.oeffnen("#/fragen" if fragen else "")
 
     def menue(self):
         c = konfig()
         m = [("Jetzt aktualisieren", self.wecker.set)]
         if c.get("app_url"):
-            m.append(("Projektliste-App öffnen", self.doppelklick))
+            m += [("Projektliste-App öffnen", lambda: self.oeffnen("")),
+                  ("Neue Idee in die Inbox", lambda: self.oeffnen("#/inbox")),
+                  ("Fragen von Claude beantworten", lambda: self.oeffnen("#/fragen"))]
         if c.get("owner") and not c.get("server"):
             m.append(("Daten auf GitHub ansehen",
                       lambda: webbrowser.open(f"https://github.com/{c['owner']}/{c.get('repo', 'projektliste-daten')}")))
@@ -201,9 +209,22 @@ class App:
             k.text(x + 9, y0 + 33, name, 10, farbe=GRAU, max_breite=kw - 12)
         # Projekte und Punkte
         y = y0 + KACHEL + ABST
+        if fragen:
+            k.kasten(PAD, y, W - PAD, y + HINWEIS - 6, radius=9, farbe=(245, 158, 11, 40))
+            k.text(PAD + 10, y + (HINWEIS - 6) / 2, f"{fragen} {'Frage wartet' if fragen == 1 else 'Fragen warten'} auf dich – Doppelklick",
+                   11, fett=True, farbe=ORANGE, max_breite=W - 2 * PAD - 20)
+            y += HINWEIS
         if not v.zeilen:
-            k.text(W / 2, y + 15, "Alles erledigt 🎉" if offen == 0 else "", 11.5, farbe=GRAU, anker="mm")
-            y += 30
+            hat_projekte = bool(lebend((self.doc or {}).get("projects")))
+            m = y + 17
+            if offen == 0 and hat_projekte:
+                k.punkt(W / 2 - 52, m, 7, farbe=GRUEN)
+                k.linie([(W / 2 - 55, m), (W / 2 - 53, m + 2.5), (W / 2 - 49, m - 2.5)], farbe=(18, 22, 29), dicke=1.6)
+                k.text(W / 2 - 40, m, "Alles erledigt", 11.5, farbe=GRAU)
+            else:
+                k.text(W / 2, m, "Noch keine Projekte – Doppelklick öffnet die App", 11, farbe=GRAU, anker="mm",
+                       max_breite=W - 2 * PAD)
+            y += 34
         erste = True
         for z in v.zeilen:
             if z[0] == "p":
@@ -217,7 +238,7 @@ class App:
                 if p.get("auto"):
                     k.text(x, m, "Auto", 10, fett=True, farbe=GRUEN)
                 rechts = W - PAD
-                for wert, farbe, txt in ((c["frage"], ORANGE, "?"), (c["plan"], VIOLETT, "Plan")):
+                for wert, farbe, txt in ((c["frage"], ORANGE, "?"), (c["plan"], VIOLETT, "Plan"), (c["arbeit"], LILA, "läuft")):
                     if wert:
                         rechts -= k.text(rechts, m, f"{wert} {txt}", 10.5, fett=True, farbe=farbe, anker="rm") + 10
                 k.text(rechts, m, f"{c['offen']} offen", 10.5, farbe=GRAU, anker="rm")
@@ -237,6 +258,6 @@ class App:
                 y += I_ZEILE
         # Fuß
         m = y + FUSS / 2 + 2
-        k.text(PAD, m, "! " + self.fehler[:60] if self.fehler else "Doppelklick öffnet die App", 10.5,
+        k.text(PAD, m, "! " + self.fehler[:60] if self.fehler else "Doppelklick öffnet die App · Rechtsklick: mehr", 10.5,
                farbe=ORANGE if self.fehler else GRAU, max_breite=W - 2 * PAD)
         return k.fertig()
