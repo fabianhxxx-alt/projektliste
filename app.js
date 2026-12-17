@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -591,13 +591,13 @@ function einstellungenHtml() {
   <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
     ${segHtml('art', { server: 'Eigener Server', github: 'GitHub' }, istServer() ? 'server' : 'github')}
     <div id="s-server" style="display:${istServer() ? 'flex' : 'none'};flex-direction:column;gap:12px">
-      <label class="field"><span>Server-Adresse <span class="hint">(Tailscale, z. B. https://projektliste.xyz.ts.net)</span></span>
+      <label class="field"><span>Server-Adresse <span class="hint">(z. B. https://projektliste.xyz.ts.net – geht überall)</span></span>
         <input id="s-url" value="${esc(c.server || '')}" placeholder="https://projektliste.….ts.net" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url"></label>
       <label class="field"><span>Schlüssel <span class="hint">(bleibt nur auf diesem Gerät)</span></span>
         <input id="s-key" type="password" value="${esc(c.schluessel || '')}" autocomplete="off"></label>
-      <label class="field"><span>Heimnetz-Adresse <span class="hint">(geht zu Hause ohne VPN, z. B. http://192.168.178.241:8080)</span></span>
+      <label class="field"><span>Heimnetz-Adresse <span class="hint">(optional, Ersatz falls das Internet weg ist)</span></span>
         <input id="s-heim" value="${esc(c.heimnetz || '')}" placeholder="http://192.168.178.…:8080" autocapitalize="off" autocomplete="off" spellcheck="false" inputmode="url"></label>
-      <div class="hint" style="font-size:12px;color:var(--muted)">Zu Hause nimmt die App das Heimnetz, unterwegs Tailscale (Tailscale-App nötig). Änderungen ohne Verbindung werden gemerkt und automatisch gesendet, sobald einer der beiden Wege wieder geht.${IN_APP && !heimnetzFaehig() ? '<br><b style="color:var(--amber,#e0a030)">Für das Heimnetz brauchst du die neue Android-App – siehe unten „Android-App herunterladen“.</b>' : ''}${!IN_APP && location.protocol === 'https:' ? '<br>Hinweis: Im Browser geht das Heimnetz nur, wenn du die App über die Heimnetz-Adresse öffnest.' : ''}</div>
+      <div class="hint" style="font-size:12px;color:var(--muted)">Die Server-Adresse geht zu Hause und unterwegs, ohne VPN. Änderungen ohne Verbindung werden gemerkt und automatisch gesendet, sobald einer der beiden Wege wieder geht.${IN_APP && !heimnetzFaehig() ? '<br><b style="color:var(--amber,#e0a030)">Für das Heimnetz brauchst du die neue Android-App – siehe unten „Android-App herunterladen“.</b>' : ''}${!IN_APP && location.protocol === 'https:' ? '<br>Hinweis: Im Browser geht das Heimnetz nur, wenn du die App über die Heimnetz-Adresse öffnest.' : ''}</div>
     </div>
     <div id="s-github" style="display:${istServer() ? 'none' : 'flex'};flex-direction:column;gap:12px">
     <div class="row">

@@ -1,9 +1,8 @@
 {
-  "version": "1.3.0",
-  "datum": "2026-12-16",
+  "version": "1.3.1",
+  "datum": "2026-12-17",
   "neu": [
-    "Zu Hause ohne VPN: neue Heimnetz-Adresse in den Einstellungen – die App nimmt automatisch Heimnetz oder Tailscale",
-    "Änderungen ohne Verbindung werden gemerkt und sofort gesendet, sobald du wieder im WLAN bist",
-    "Dafür einmal die neue Android-App installieren (Einträge bleiben)"
+    "Der Server ist jetzt überall unter seiner Adresse erreichbar – zu Hause und unterwegs, ohne VPN (wie der Kalender)",
+    "Heimnetz-Adresse ist nur noch ein optionaler Ersatzweg"
   ]
 }
