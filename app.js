@@ -245,10 +245,10 @@ async function holeRemote() {
       const j = await res.json();
       serverBasis = basis;
       localStorage.setItem('pl_server_aktiv', basis);
-      S.verbindung = basis === heimUrl() ? 'Heimnetz' : 'Tailscale';
+      S.verbindung = basis === heimUrl() ? 'Heimnetz' : 'Server-Adresse';
       return { sha: j.version, doc: j.doc };
     }
-    const e = new Error('Server nicht erreichbar' + (kandidaten.length > 1 ? ' (weder Heimnetz noch Tailscale)' : '') + (netzFehler ? ' – ' + netzFehler.message : ''));
+    const e = new Error('Server nicht erreichbar' + (kandidaten.length > 1 ? ' (weder Server-Adresse noch Heimnetz)' : '') + (netzFehler ? ' – ' + netzFehler.message : ''));
     e.netz = true;
     throw e;
   }
