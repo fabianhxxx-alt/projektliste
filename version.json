@@ -1,7 +1,12 @@
 {
-  "version": "1.4.3",
+  "version": "1.5.0",
   "datum": "2026-12-17",
   "neu": [
-    "Android-App: Schlüssel kommt jetzt sicher beim Server an"
+    "Live: Änderungen erscheinen in 1–2 Sekunden auf allen Geräten (oben steht „live“)",
+    "Abhaken und Löschen lassen sich rückgängig machen",
+    "Neu: Papierkorb – Gelöschtes 30 Tage zurückholen",
+    "Neu: „Wichtig“ – alle Punkte mit hoher Priorität aus allen Projekten",
+    "Kurzanleitung in den Einstellungen",
+    "Server bremst falsche Schlüssel-Versuche aus"
   ]
 }

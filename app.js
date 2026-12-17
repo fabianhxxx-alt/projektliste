@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.4.3';
+const VERSION = '1.5.0';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -57,12 +57,19 @@ function datum(iso) {
   return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }) + ' ' + zeit;
 }
 
-function toast(text) {
+function toast(text, rueckgaengig) {
   const t = $('#toast');
   t.textContent = text;
+  t.classList.toggle('mit-knopf', !!rueckgaengig);
+  if (rueckgaengig) {
+    const b = document.createElement('button');
+    b.textContent = 'Rückgängig';
+    b.onclick = () => { t.classList.remove('show'); rueckgaengig(); };
+    t.append(b);
+  }
   t.classList.add('show');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('show'), 2600);
+  toast.t = setTimeout(() => t.classList.remove('show'), rueckgaengig ? 5000 : 2600);
 }
 
 /* ---------------------------------------------------------------- Zustand */
@@ -151,7 +158,7 @@ function aendern(ent) {
   localStorage.setItem('pl_ungesendet', '1');
   speichereLokal();
   render();
-  planeSync(600);
+  planeSync(250);
 }
 
 const autor = () => S.cfg.name || S.cfg.login || 'Ich';
@@ -351,6 +358,40 @@ function syncAnzeige(art, text) {
   el.title = text;
 }
 
+/**
+ * Live-Kanal (nur eigener Server): eine Anfrage wartet beim Server, bis sich die Liste ändert.
+ * So erscheinen Änderungen von Handy, PC oder Claude in 1–2 Sekunden – ohne ständiges Nachfragen.
+ */
+let liveLaeuft = false;
+async function liveStarten() {
+  if (liveLaeuft || document.hidden || !istServer() || !cfgOk()) return;
+  liveLaeuft = true;
+  let pause = 0;
+  try {
+    while (!document.hidden && istServer() && cfgOk()) {
+      if (pause) await new Promise((r) => setTimeout(r, pause));
+      if (document.hidden) break;
+      try {
+        const q = schluesselQuery();
+        const url = (serverBasis || serverUrl() || heimUrl()) + '/api/warte' + (q ? q + '&' : '?') + 'v=' + encodeURIComponent(S.sha || '');
+        const res = await mitTimeout(fetch(url, { headers: serverHeaders(), cache: 'no-store' }), 40_000);
+        if (res.status === 401 || res.status === 404) break;   // falscher Schlüssel / alter Server
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const j = await res.json();
+        if (!S.live) { S.live = true; if ($('#sync-state').classList.contains('ok')) syncAnzeige('ok', 'live'); }
+        pause = 0;
+        if (j.geaendert && j.version !== S.sha) pause = (await syncJetzt()) ? 0 : 3000;
+      } catch {
+        S.live = false;
+        pause = Math.min((pause || 1000) * 2, 30_000);
+      }
+    }
+  } finally {
+    liveLaeuft = false;
+    S.live = false;
+  }
+}
+
 /** Wartet einen laufenden Abgleich ab und gleicht dann selbst ab – Ergebnis: true = hat geklappt. */
 async function syncJetzt() {
   while (syncLaeuft) await new Promise((r) => setTimeout(r, 100));
@@ -384,8 +425,9 @@ async function sync() {
     }
     speichereLokal();
     if ((S.aenderungen || 0) === stand) localStorage.removeItem('pl_ungesendet');
-    syncAnzeige('ok', 'synchron');
+    syncAnzeige('ok', S.live ? 'live' : 'synchron');
     S.letzterSync = Date.now();
+    if (istServer()) liveStarten();
     S.syncFehler = '';
     ok = true;
   } catch (e) {
@@ -467,6 +509,8 @@ function route() {
   if (a === 'p' && b && projekt(b) && !projekt(b).deleted) return { v: 'projekt', id: b };
   if (a === 'inbox') return { v: 'inbox' };
   if (a === 'fragen') return { v: 'fragen' };
+  if (a === 'wichtig') return { v: 'wichtig' };
+  if (a === 'papierkorb') return { v: 'papierkorb' };
   if (a === 'einstellungen') return { v: 'einstellungen' };
   return { v: 'start' };
 }
@@ -490,11 +534,13 @@ function render() {
     if (fokus && view.contains(document.getElementById(fokus))) document.getElementById(fokus).focus();
   });
   $('#btn-back').hidden = r.v === 'start';
-  fab.hidden = r.v === 'einstellungen' || r.v === 'fragen';
+  fab.hidden = ['einstellungen', 'fragen', 'wichtig', 'papierkorb'].includes(r.v);
   if (r.v === 'start') { $('#title').textContent = 'Projektliste'; view.innerHTML = startHtml(); fab.onclick = () => projektBlatt(); }
   if (r.v === 'projekt') { const p = projekt(r.id); $('#title').textContent = p.name; view.innerHTML = projektHtml(p); fab.onclick = () => eintragBlatt(null, p); }
   if (r.v === 'inbox') { $('#title').textContent = 'Inbox'; view.innerHTML = inboxHtml(); fab.onclick = () => eintragBlatt(null, null); }
   if (r.v === 'fragen') { $('#title').textContent = 'Fragen von Claude'; view.innerHTML = fragenHtml(); }
+  if (r.v === 'wichtig') { $('#title').textContent = 'Wichtig'; view.innerHTML = wichtigHtml(); }
+  if (r.v === 'papierkorb') { $('#title').textContent = 'Papierkorb'; view.innerHTML = papierkorbHtml(); }
   if (r.v === 'einstellungen') { $('#title').textContent = 'Einstellungen'; view.innerHTML = einstellungenHtml(); }
   binden(view, r);
 }
@@ -529,6 +575,12 @@ function startHtml() {
       <div class="body"><div class="name">Claude wartet auf dich</div>
       <div class="meta">${[fragen.length && fragen.length + ' Frage' + (fragen.length > 1 ? 'n' : ''), plaene.length && plaene.length + ' Plan' + (plaene.length > 1 ? 'e' : '') + ' zur Freigabe'].filter(Boolean).join(' · ')}</div></div>${icon.chev}</div></div>`;
   }
+  const wichtig = wichtigListe();
+  if (wichtig.length) {
+    h += `<div class="card"><div class="project" data-go="#/wichtig">
+      <span class="dot" style="background:var(--red)"></span>
+      <div class="body"><div class="name">Wichtig</div><div class="meta">${wichtig.length} offen mit hoher Priorität – aus allen Projekten</div></div>${icon.chev}</div></div>`;
+  }
   const inbox = lebend(S.doc.inbox).filter((x) => x.status !== 'erledigt');
   h += `<div class="card"><div class="project" data-go="#/inbox">
     <span class="dot" style="background:var(--muted)"></span>
@@ -547,7 +599,44 @@ function startHtml() {
     h += `<div class="toolbar"><button class="chip ${S.zeigeArchiv ? 'on' : ''}" data-act="archiv">Archiv (${archiv.length})</button></div>`;
     if (S.zeigeArchiv) h += `<div class="card">${archiv.map(projektZeile).join('')}</div>`;
   }
+  const muell = papierkorbListe().length;
+  if (muell) h += `<div class="toolbar"><button class="chip" data-go="#/papierkorb">Papierkorb (${muell})</button></div>`;
   return h;
+}
+
+/** Alle offenen Punkte mit hoher Priorität, aus allen aktiven Projekten + Inbox */
+function wichtigListe() {
+  return [
+    ...lebend(S.doc.inbox).map((item) => ({ item, project: { name: 'Inbox' } })),
+    ...alleEintraege().filter(({ project }) => !project.archived),
+  ].filter(({ item }) => item.priority === 'hoch' && item.status !== 'erledigt');
+}
+function wichtigHtml() {
+  const l = wichtigListe();
+  if (!l.length) return '<div class="card empty"><h3>Nichts Dringendes</h3>Punkte mit Priorität „Hoch“ landen hier.</div>';
+  return `<div class="card">${l.map(({ item, project }) =>
+    eintragZeile(item).replace('<div class="t">', `<div style="font-size:12px;color:var(--muted)">${esc(project.name)}</div><div class="t">`)).join('')}</div>`;
+}
+
+/** Gelöschte Projekte und Punkte (30 Tage), neueste zuerst */
+function papierkorbListe() {
+  const l = [];
+  const punkte = (items, name) => (items || []).filter((it) => it.deleted && !it.verschoben).forEach((it) => l.push({ art: 'punkt', ent: it, wo: name }));
+  punkte(S.doc.inbox, 'Inbox');
+  for (const p of S.doc.projects || []) {
+    if (p.deleted) { l.push({ art: 'projekt', ent: p, wo: 'Projekt' }); continue; }
+    for (const sec of lebend(p.sections)) punkte(sec.items, p.name);
+  }
+  return l.sort((a, b) => String(b.ent.updated).localeCompare(String(a.ent.updated)));
+}
+function papierkorbHtml() {
+  const l = papierkorbListe();
+  if (!l.length) return '<div class="card empty"><h3>Papierkorb ist leer</h3>Gelöschtes bleibt hier 30 Tage.</div>';
+  return `<div class="toolbar"><span style="color:var(--muted);font-size:14px">Wird nach 30 Tagen endgültig entfernt.</span></div>
+    <div class="card">${l.map(({ art, ent, wo }) => `<div class="item">
+      <div class="body"><div style="font-size:12px;color:var(--muted)">${esc(wo)} · gelöscht ${esc(datum(ent.updated))}</div>
+      <div class="t">${esc(art === 'projekt' ? ent.name : ent.title)}</div></div>
+      <button class="chip" data-wiederher="${ent.id}">Zurückholen</button></div>`).join('')}</div>`;
 }
 
 function suchHtml(q) {
@@ -645,6 +734,14 @@ function einstellungenHtml() {
   const sh = S.doc.settings.sharing || { enabled: false, members: [] };
   const istAdmin = !S.doc.settings.admin || S.doc.settings.admin === (c.login || c.name);
   return `
+  <div class="label">So geht's</div>
+  <div class="card pad" style="font-size:14px;line-height:1.5">
+    <b>+</b> unten rechts: neues Projekt bzw. neuer Punkt · <b>Kreis</b> antippen: erledigt (mit Rückgängig)<br>
+    <b>Punkt</b> antippen: bearbeiten, Priorität, verschieben, löschen · 🎤 = diktieren<br>
+    <b>Inbox</b>: schnelle Ideen ohne Projekt · <b>Wichtig</b>: alles mit Priorität „Hoch“<br>
+    <b>Claude</b>: am PC „schau in meine Projektliste“ – Fragen/Pläne von Claude erscheinen oben orange<br>
+    Oben rechts <b>live</b> = Änderungen kommen in Sekunden auf allen Geräten an.
+  </div>
   <div class="label">Darstellung</div>
   <div class="card pad">${segHtml('theme', { auto: 'Automatisch', hell: 'Hell', dunkel: 'Dunkel' }, theme)}</div>
 
@@ -728,8 +825,12 @@ function binden(view, r) {
     const f = findeEintrag(b.dataset.toggle);
     if (!f) return;
     const it = f.item;
+    const vorher = { status: it.status, doneAt: it.doneAt || '' };
     if (it.status === 'erledigt') { it.status = 'offen'; it.doneAt = ''; }
-    else { it.status = 'erledigt'; it.doneAt = jetzt(); toast('Erledigt ✓'); }
+    else {
+      it.status = 'erledigt'; it.doneAt = jetzt();
+      toast('Erledigt ✓', () => { Object.assign(it, vorher); aendern(it); });
+    }
     aendern(it);
   }));
   $$('[data-quick]', view).forEach((inp) => inp.addEventListener('keydown', (e) => {
@@ -758,6 +859,13 @@ function binden(view, r) {
     }
   });
   $$('[data-act]', view).forEach((b) => b.addEventListener('click', () => aktion(b.dataset.act, r)));
+  $$('[data-wiederher]', view).forEach((b) => b.addEventListener('click', () => {
+    const e = papierkorbListe().find((x) => x.ent.id === b.dataset.wiederher)?.ent;
+    if (!e) return;
+    e.deleted = false;
+    aendern(e);
+    toast('Zurückgeholt ✓');
+  }));
 }
 
 async function aktion(act, r) {
@@ -1006,6 +1114,7 @@ function eintragBlatt(it, p, s) {
           // (so bleibt das Zusammenführen auf allen Geräten eindeutig)
           const kopie = { ...ziel, id: uid(), updated: jetzt() };
           ziel.deleted = true;
+          ziel.verschoben = true;   // nicht im Papierkorb anzeigen
           nachher.push(kopie);
         }
       }
@@ -1016,10 +1125,10 @@ function eintragBlatt(it, p, s) {
     $('#e-ok', f)?.addEventListener('click', (e) => { e.preventDefault(); speichern('freigeben'); toast('Plan freigegeben'); });
     $('#e-del', f)?.addEventListener('click', (e) => {
       e.preventDefault();
-      if (!confirm('Diesen Punkt löschen?')) return;
       it.deleted = true;
       sheet.close();
       aendern(it);
+      toast('Gelöscht – liegt 30 Tage im Papierkorb', () => { it.deleted = false; aendern(it); });
     });
   });
 }
@@ -1144,7 +1253,8 @@ zeigeNeuigkeiten().then(() => setTimeout(() => { S.updateGeprueft = Date.now(); 
 window.addEventListener('online', () => planeSync(0));
 // WLAN/Mobilfunk-Wechsel (z. B. du kommst nach Hause): sofort senden
 navigator.connection?.addEventListener?.('change', () => planeSync(1500));
-setInterval(() => { if (!document.hidden && !sheet.open) planeSync(0); }, 60_000);
+// Rückfall, falls der Live-Kanal nicht läuft (z. B. GitHub als Speicherort)
+setInterval(() => { if (!document.hidden && !sheet.open && !S.live) planeSync(0); }, 30_000);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));

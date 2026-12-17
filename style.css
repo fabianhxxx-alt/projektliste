@@ -166,6 +166,8 @@ dialog h3 { margin: 0; font-size: 18px; }
   transition: .2s; z-index: 50; max-width: 90vw;
 }
 .toast.show { opacity: 1; transform: translateX(-50%); }
+.toast.mit-knopf.show { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
+.toast button { background: none; border: 0; color: #a5b4fc; font: inherit; font-weight: 650; padding: 4px 2px; cursor: pointer; }
 a { color: var(--accent); }
 code { background: var(--accent-soft); padding: 1px 5px; border-radius: 5px; font-size: 13px; }
 ol.steps { padding-left: 20px; margin: 6px 0; }

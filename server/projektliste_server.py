@@ -19,6 +19,7 @@ import os
 import secrets
 import shutil
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -29,6 +30,8 @@ LISTE = os.path.join(DATA_DIR, "liste.json")
 SICHERUNGEN = os.path.join(DATA_DIR, "sicherungen")
 MAX_GROESSE = 20 * 1024 * 1024
 SPERRE = threading.Lock()
+GEAENDERT = threading.Condition()      # weckt wartende Geräte, sobald sich die Liste ändert
+FEHLVERSUCHE = {}                       # Absender -> Zeitpunkte falscher Schlüssel (Bremse gegen Raten)
 
 
 def schluessel():
@@ -80,7 +83,10 @@ def schreiben(doc):
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, LISTE)
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    neu = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    with GEAENDERT:
+        GEAENDERT.notify_all()
+    return neu
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Schluessel")
         self.send_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         if laenge is not None:
             self.send_header("Content-Length", str(laenge))
         self.end_headers()
@@ -118,6 +126,18 @@ class Handler(BaseHTTPRequestHandler):
             if k:
                 a = "Bearer " + k
         ok = a.startswith("Bearer ") and hmac.compare_digest(a[7:].strip(), SCHLUESSEL)
+        wer = (self.headers.get("X-Forwarded-For", "") or self.client_address[0]).split(",")[0].strip()
+        if ok:
+            FEHLVERSUCHE.pop(wer, None)
+        else:
+            # Bremse: jeder weitere Fehlversuch (letzte 10 Min.) wartet länger – Raten wird sinnlos langsam,
+            # aber niemand wird ausgesperrt
+            t = time.time()
+            liste = [x for x in FEHLVERSUCHE.get(wer, []) if t - x < 600] + [t]
+            FEHLVERSUCHE[wer] = liste[-50:]
+            if len(FEHLVERSUCHE) > 1000:
+                FEHLVERSUCHE.clear()
+            time.sleep(min(len(liste) * 0.25, 5))
         if not ok:
             # Fehlersuche ohne den Schlüssel zu verraten: was kam an?
             t = a[7:].strip() if a.startswith("Bearer ") else ""
@@ -149,6 +169,21 @@ class Handler(BaseHTTPRequestHandler):
             with SPERRE:
                 text, version = lesen()
             return self._json(200, {"doc": json.loads(text), "version": version})
+        if pfad == "/api/warte":
+            # Live-Kanal: antwortet, sobald sich die Liste ändert (spätestens nach 25 s)
+            if not self._erlaubt():
+                return
+            from urllib.parse import parse_qs
+            bekannt = parse_qs(urlparse(self.path).query).get("v", [""])[0]
+            ende = time.time() + 25
+            while True:
+                with SPERRE:
+                    version = lesen()[1]
+                if version != bekannt or time.time() >= ende:
+                    break
+                with GEAENDERT:
+                    GEAENDERT.wait(max(0.1, min(5, ende - time.time())))
+            return self._json(200, {"version": version, "geaendert": version != bekannt})
         return self._datei(pfad)
 
     def do_PUT(self):
