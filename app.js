@@ -4,7 +4,7 @@
  * zusammengeführt (neuere Änderung gewinnt pro Eintrag), Löschen = Markierung "deleted". */
 'use strict';
 
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 const IN_APP = !!window.Capacitor?.isNativePlatform?.();             // läuft in der Android-App (APK)
 const ANDROID_BROWSER = !IN_APP && /Android/i.test(navigator.userAgent);
 let APK_VERSION = '';                                               // Version der installierten Android-App
@@ -268,7 +268,10 @@ function serverHeaders() {
   return { Authorization: 'Bearer ' + S.cfg.schluessel, 'Content-Type': 'application/json' };
 }
 async function serverFehler(res) {
-  if (res.status === 401) return new Error('Schlüssel falsch (401)');
+  if (res.status === 401) {
+    const n = (S.cfg.schluessel || '').length;
+    return new Error(`Schlüssel falsch (401) – eingegeben: ${n} Zeichen${n !== 43 ? ', richtig wären 43. Beim Kopieren fehlt oft ein Stück vor oder nach einem „-“ oder „_“ – am besten alles markieren.' : '. Ein Zeichen stimmt nicht – bitte neu einfügen.'}`);
+  }
   let msg = 'Server: ' + res.status;
   try { msg += ' ' + (await res.json()).fehler; } catch { /* egal */ }
   return new Error(msg);
@@ -343,11 +346,18 @@ function syncAnzeige(art, text) {
   el.title = text;
 }
 
+/** Wartet einen laufenden Abgleich ab und gleicht dann selbst ab – Ergebnis: true = hat geklappt. */
+async function syncJetzt() {
+  while (syncLaeuft) await new Promise((r) => setTimeout(r, 100));
+  return sync();
+}
+
 async function sync() {
-  if (!cfgOk()) { syncAnzeige('', 'nur lokal'); return; }
+  if (!cfgOk()) { syncAnzeige('', 'nur lokal'); return false; }
   const wartet = localStorage.getItem('pl_ungesendet') === '1';
-  if (!navigator.onLine) { syncAnzeige('err', wartet ? 'offline · wird gesendet' : 'offline'); return; }
-  if (syncLaeuft) { nochmal = true; return; }
+  if (!navigator.onLine) { syncAnzeige('err', wartet ? 'offline · wird gesendet' : 'offline'); S.syncFehler = 'Kein Internet'; return false; }
+  if (syncLaeuft) { nochmal = true; return null; }
+  let ok = false, netz = false;
   syncLaeuft = true;
   syncAnzeige('busy', 'sync …');
   const stand = S.aenderungen || 0;
@@ -371,8 +381,11 @@ async function sync() {
     if ((S.aenderungen || 0) === stand) localStorage.removeItem('pl_ungesendet');
     syncAnzeige('ok', 'synchron');
     S.letzterSync = Date.now();
+    S.syncFehler = '';
+    ok = true;
   } catch (e) {
     console.error(e);
+    netz = !!e.netz;
     const offen = localStorage.getItem('pl_ungesendet') === '1';
     syncAnzeige('err', e.netz ? (offen ? 'nicht erreichbar · wird gesendet' : 'nicht erreichbar') : 'Sync-Fehler');
     S.syncFehler = e.message;
@@ -380,8 +393,10 @@ async function sync() {
     syncLaeuft = false;
     if (nochmal) { nochmal = false; planeSync(300); }
     // Ungesendetes nicht liegen lassen: bald erneut versuchen (z. B. sobald du wieder im WLAN bist)
-    else if (localStorage.getItem('pl_ungesendet') === '1' && !document.hidden) planeSync(15_000);
+    // (nur bei Netzproblemen – ein falscher Schlüssel wird durch Wiederholen nicht richtig)
+    else if (netz && localStorage.getItem('pl_ungesendet') === '1' && !document.hidden) planeSync(15_000);
   }
+  return ok;
 }
 
 /* ---------------------------------------------------------------- Spracheingabe */
@@ -746,7 +761,7 @@ async function aktion(act, r) {
   if (act === 'projekt-bearbeiten') projektBlatt(projekt(r.id));
   if (act === 'abschnitt-neu') abschnittBlatt(projekt(r.id), null);
   if (act === 'update') pruefeUpdate(true);
-  if (act === 'sync') { await sync(); toast(S.syncFehler && $('#sync-state').classList.contains('err') ? 'Fehler: ' + S.syncFehler : 'Synchronisiert'); render(); }
+  if (act === 'sync') { const ok = await syncJetzt(); toast(ok ? 'Synchronisiert' : 'Fehler: ' + (S.syncFehler || 'unbekannt')); render(); }
   if (act === 'export') {
     const blob = new Blob([JSON.stringify(S.doc, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -773,10 +788,13 @@ async function aktion(act, r) {
       art: segWert(document, 'art'),
       server: $('#s-url').value.trim(),
       heimnetz: $('#s-heim').value.trim(),
-      schluessel: $('#s-key').value.trim(),
+      schluessel: $('#s-key').value.replace(/\s+/g, ''),   // auch Zeilenumbrüche/Leerzeichen vom Kopieren weg
     };
     const st = $('#s-status');
+    const knopf = document.querySelector('[data-act="verbinden"]');
+    if (knopf) knopf.disabled = true;
     st.textContent = 'Prüfe Verbindung …';
+    st.style.color = '';
     try {
       if (!istServer()) {
         const u = await fetch('https://api.github.com/user', { headers: ghHeaders() });
@@ -784,8 +802,7 @@ async function aktion(act, r) {
       }
       localStorage.setItem('pl_cfg', JSON.stringify(S.cfg));
       S.syncFehler = '';
-      await sync();
-      if ($('#sync-state').classList.contains('err')) throw new Error(S.syncFehler);
+      if (!(await syncJetzt())) throw new Error(S.syncFehler || 'Verbindung fehlgeschlagen');
       const ich = S.cfg.login || S.cfg.name;
       if (!S.doc.settings.admin && ich) { S.doc.settings.admin = ich; aendern(S.doc); }
       toast('Verbunden ✓');
@@ -793,6 +810,8 @@ async function aktion(act, r) {
     } catch (e) {
       st.textContent = 'Fehler: ' + e.message;
       st.style.color = 'var(--red)';
+    } finally {
+      if (knopf) knopf.disabled = false;
     }
   }
 }

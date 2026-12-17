@@ -1,9 +1,9 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "datum": "2026-12-17",
   "neu": [
-    "Neu: Widget für den Handy-Startbildschirm – Zähler, wichtigste Punkte, „+“ für schnelle Ideen (neue App nötig)",
-    "Umschalter in den Einstellungen mit runden Ecken",
-    "Klarer Hinweis, wenn nur noch der Schlüssel fehlt; über den eigenen Server geöffnet trägt sich die Adresse selbst ein"
+    "„Verbunden ✓“ erscheint nur noch, wenn es wirklich geklappt hat",
+    "Bei falschem Schlüssel zeigt die App, wie viele Zeichen eingegeben sind (richtig: 43)",
+    "Leerzeichen und Zeilenumbrüche im kopierten Schlüssel werden automatisch entfernt"
   ]
 }
